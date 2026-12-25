@@ -179,7 +179,7 @@ function reaction(f, p) {
   return { face, leg, ribs, guard, turn, force };
 }
 function expression(f, p) {
-  const t = f.elapsed,
+  const t = f.walkout?.time ?? f.elapsed,
     id = p.p.i,
     r = reaction(f, p);
   const tired = clamp(1 - p.energy / 70, 0, 1);
@@ -218,7 +218,7 @@ function stance(f, p) {
   const T = THREE,
     V = (x, y, z) => new T.Vector3(x, y, z),
     s = p.s,
-    t = f.elapsed,
+    t = f.walkout?.time ?? f.elapsed,
     u = p.action,
     k = u?.k,
     phase = u ? (u.t < u.h ? u.t / u.h : 1 - (u.t - u.h) / (u.d - u.h)) : 0,
@@ -360,6 +360,22 @@ function stance(f, p) {
     head = neck.clone().add(V(0.077 - 0.045 * hit, 0.066, 0));
     twist = 0.08 + 0.46 * jab - 0.51 * hook + 0.19 * effort;
   }
+  const arriving = f.walkout?.side === s,
+    progress = arriving ? f.walkout.progress : 0;
+  const gait = Math.min(progress / 0.8, 1) * 6 * Math.PI,
+    stride = clamp((0.81 - progress) * 12, 0, 1);
+  const salute = Math.sin(Math.PI * clamp((progress - 0.58) / 0.46, 0, 1)) ** 2;
+  if (arriving) {
+    hip.set(
+      0,
+      0.866 - 0.036 * Math.cos(gait) ** 2 * stride,
+      0.023 * Math.sin(gait),
+    );
+    chest = hip.clone().add(V(0.043, 0.525, 0.01 * Math.sin(gait)));
+    neck = chest.clone().add(V(0.027, 0.077, 0));
+    head = neck.clone().add(V(0.045, 0.093, 0));
+    twist = -0.17 * Math.sin(gait);
+  }
   function joint(a, b, len, axis) {
     let delta = b.clone().sub(a),
       L = delta.length();
@@ -405,6 +421,12 @@ function stance(f, p) {
       foot.z -= Math.sin(A * 3.14) * 0.34 + 0.12 * load;
     }
     if (yaw && kick && !front) foot.applyAxisAngle(V(0, 1, 0), -yaw);
+    if (arriving)
+      foot.set(
+        r * (0.267 * Math.sin(gait) * stride + 0.14 * (1 - stride)),
+        0.065 + 0.107 * stride * Math.max(0, r * Math.cos(gait)),
+        r * 0.124,
+      );
     knee = joint(thigh, foot, 0.449, V(1, 0.22, r * 0.21 + 0.4 * lateral));
     if (kick && !front) {
       // Open the hip. Keep the low kick on the outside of the lead thigh.
@@ -516,6 +538,19 @@ function stance(f, p) {
     }
     if (out && !loser && !f.ground)
       hand.lerp(V(0.08, 2.095, r * 0.39), clamp(1.32 - f.delay, 0, 1));
+    if (arriving) {
+      hand.set(
+        0.147 - 0.22 * r * Math.sin(gait) * stride,
+        0.87 + 0.06 * Math.sin(gait) ** 2,
+        r * 0.292,
+      );
+      hand.lerp(
+        front || p.p.style === 4
+          ? V(0.155, 1.98, 0.342 * r)
+          : V(0.29, 1.33, 0.105 * r),
+        salute,
+      );
+    }
     let elbow = joint(
       shoulder,
       hand,
@@ -559,13 +594,13 @@ function stance(f, p) {
     legs,
     arms,
     twist,
-    turn: R.turn,
+    turn: arriving ? 0.28 * Math.sin(progress * 6) : R.turn,
     pivot: kick ? A : 0,
     fall,
     down,
     top,
     s,
-    tilt,
+    tilt: arriving ? -0.06 + 0.19 * salute : tilt,
   };
 }
 const skinColors = [
@@ -972,6 +1007,7 @@ function buildArena(f, mount = view, sharedRenderer = null) {
     };
   }
   function model(p) {
+    const first = scene.children.length;
     let id = p.p.i,
       female = id >= 12,
       look = p.p.look || {},
@@ -1036,6 +1072,9 @@ function buildArena(f, mount = view, sharedRenderer = null) {
           depth +=
             0.016 * bell(y - 0.593 + 0.134 * j, 0.084) * bell(z - 0.046, 0.041);
       }
+      depth += 0.012 * bell(y - 0.91, 0.038) * bell(z - 0.112, 0.09);
+      depth -= 0.007 * bell(y - 0.69, 0.027) * bell(z - 0.095, 0.103);
+      depth += 0.009 * bell(y - 0.565 + z * 0.55, 0.08) * bell(z - 0.134, 0.04);
       depth += 0.008 * bell(y - 0.44, 0.24) * bell(z - 0.118, 0.036);
       pos.setX(i, x + depth * Math.min(1, x / 0.04));
     }
@@ -1181,6 +1220,7 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       [0.027, 0.007, 0.012, 0.099],
     ]);
     const bone = mat(0xc8bcb0);
+    const iris = mat([0x704126, 0x39271d, 0x445850, 0x525f70][id % 4]);
     for (const r of [-1, 1]) {
       ball(head, skin, 0.111, -0.029, r * 0.014, 0.012, 0.009, 0.009);
       ball(head, dark, 0.119, -0.035, r * 0.012, 0.005, 0.002, 0.004);
@@ -1201,7 +1241,19 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       eye.position.set(0.092, 0.007, r * 0.04);
       eye.rotation.y = -r * 0.32;
       ball(eye, bone, 0, 0, 0, 0.007, 0.006, 0.019);
-      ball(eye, dark, 0.006, 0, -0.002 * r, 0.0035, 0.006, 0.007);
+      ball(eye, iris, 0.006, 0, -0.002 * r, 0.0035, 0.006, 0.007);
+      ball(eye, dark, 0.009, 0, -0.002 * r, 0.0015, 0.004, 0.004);
+      ball(eye, hair, 0.004, 0.005, 0, 0.003, 0.0016, 0.018);
+      ball(
+        head,
+        skin,
+        0.088,
+        -0.012,
+        r * 0.052,
+        0.009,
+        0.009,
+        0.021,
+      ).rotation.y = -r * 0.51;
       ball(eye, white, 0.009, 0.002, 0, 0.001, 0.0015, 0.0015);
       const brow = ball(
         head,
@@ -1301,6 +1353,21 @@ function buildArena(f, mount = view, sharedRenderer = null) {
         [0.55, 0.115],
         [0.62, 0.116],
       ]);
+      part(leg, ink, [
+        [0.497, 0.12],
+        [0.558, 0.119],
+      ]);
+      for (let j = 0; j < 3; j++)
+        box(
+          leg,
+          trim,
+          0.12,
+          0.19 + j * 0.085,
+          0.027 * r,
+          0.011,
+          0.036,
+          0.063 - j * 0.013,
+        ).rotation.x = 0.32 * r;
       part(leg, trim, [
         [0.567, 0.118],
         [0.61, 0.119],
@@ -1373,6 +1440,15 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       ]);
       for (let i = 0; i < 4; i++)
         ball(hand, glove, 0.041 - i * 0.026, 0.055, 0.033, 0.021, 0.031, 0.037);
+      part(hand, trim, [
+        [-0.097, 0.054],
+        [-0.083, 0.055],
+      ]);
+      for (const x of [-0.018, 0.012])
+        box(hand, trim, x, 0.008, 0.082, 0.014, 0.052, 0.006).rotation.z =
+          -0.42;
+      for (let j = 0; j < 4; j++)
+        ball(hand, skin, 0.04 - j * 0.026, 0.073, -0.006, 0.012, 0.014, 0.019);
       limbs.push({
         armSurface,
         legSurface,
@@ -1382,7 +1458,15 @@ function buildArena(f, mount = view, sharedRenderer = null) {
         sh: shadow(0.56, 0.26, 0.88),
       });
     }
+    const pieces = scene.children.slice(first);
+    let shown = true;
     return function update() {
+      const visible = !f.walkout?.side || p.s === f.walkout.side;
+      if (visible !== shown) {
+        for (const node of pieces) node.visible = visible;
+        shown = visible;
+      }
+      if (!visible) return;
       let P = pose(f, p),
         { s, hip, chest } = P;
       const features = expression(f, p);
@@ -1430,6 +1514,12 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       });
     };
   }
+  const ramp = group(scene);
+  box(ramp, ink, 0, -0.062, 0, 3, 0.12, 2.4);
+  const runway = basic(0xc2f006);
+  for (const z of [-1, 1]) box(ramp, runway, 0, 0.001, z, 3, 0.012, 0.039);
+  const rim = new T.DirectionalLight(0xc2f006, 0);
+  scene.add(rim);
   scene.userData.exclude = scene.children.length;
   let models = preview ? [model(f.a)] : [model(f.a), model(f.b)],
     width,
@@ -1450,7 +1540,32 @@ function buildArena(f, mount = view, sharedRenderer = null) {
         );
         renderer.setSize(width, height, false);
       }
+      const side = f.walkout?.side;
+      ramp.visible = !!side;
+      rim.intensity = 0;
+      if (f.walkout && !side) return;
       models.forEach((fn) => fn());
+      if (side) {
+        const actor = side === 1 ? f.a : f.b,
+          u = f.walkout.progress;
+        ramp.position.x = -side * 5.56;
+        rim.color.set(side === 1 ? 0xd4ff0a : 0x43cfff);
+        runway.color.copy(rim.color);
+        rim.position.set(-side * 4, 2, -side);
+        rim.intensity = 1.8 + Math.sin(u * Math.PI);
+        for (const [i, w] of walls.entries())
+          w.visible = i !== (side === 1 ? 2 : 6) && w.position.x * side <= 0.01;
+        const radius = 3.95 - 1.42 * u,
+          angle = 0.48 - 0.74 * u;
+        camera.position.set(
+          actor.x + side * radius * Math.cos(angle),
+          1.04 + 0.26 * u,
+          side * radius * Math.sin(angle),
+        );
+        camera.lookAt(actor.x, 1.02 + 0.4 * u, side * 0.45);
+        renderer.render(scene, camera);
+        return;
+      }
       if (preview) {
         const radius = Math.max(3.75, 1.9 / camera.aspect);
         camera.position.set(
@@ -1597,6 +1712,10 @@ function flatArena(f) {
       g.translate(X, Y);
       g.scale(S, -S);
       for (let p of [f.a, f.b]) {
+        if (f.walkout?.side) {
+          if (p.s !== f.walkout.side) continue;
+          g.translate(w * 0.1 / S - (p.x - (f.a.x + f.b.x) / 2), 0);
+        }
         let a = pose(f, p, true),
           col =
             "#" +
@@ -1911,6 +2030,7 @@ function makeRenderer(F) {
       }
       for (let i = scene.userData.exclude; i < scene.children.length; i++) {
         let o = scene.children[i];
+        if (!o.visible) continue;
         if (o.material?.transparent) {
           let pt = o.position.clone().project(cam),
             x = ((pt.x + 1) * W) / 2,

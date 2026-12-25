@@ -385,7 +385,7 @@ function home() {
     '</div><footer><div class="row">' +
     btn(ico("keys") + "Commandes", "help()") +
     screenControl() +
-    btn("V7.2 · Jaquette", "cover()", "coverLink") +
+    btn("V8 · Jaquette", "cover()", "coverLink") +
     '</div><span class="state">' +
     ico("save") +
     (persist ? "Sauvegarde locale" : "Session temporaire") +
@@ -395,7 +395,7 @@ function home() {
 }
 function cover() {
   pop(
-    "BREAKPOINT · Vol. 07",
+    "BREAKPOINT · Vol. 08",
     '<img class="cover" alt="Un combattant de BREAKPOINT dans la cage" src="assets/cover.webp"><a href="assets/cover.webp" class="act" download="BREAKPOINT.webp">Télécharger la jaquette</a>',
   );
 }
@@ -467,6 +467,15 @@ function settings() {
   pop(
     "Réglages",
     options() +
+      select(
+        "Avant-combat",
+        ["Complet", "Face-à-face", "Désactivé"],
+        data.showtime ??
+          (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
+            ? 1
+            : 0),
+        "data.showtime=+this.value;save()",
+      ) +
       select(
         "Qualité graphique",
         ["Économie", "Standard", "Élevée"],

@@ -325,6 +325,72 @@ function combatant(p, s) {
     slipUntil: 0,
   };
 }
+function beginShow(f) {
+  if (mode === 2 || data.showtime === 2) return;
+  const short =
+    data.showtime === 1 ||
+    (data.showtime == null &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+  f.walkout = { time: short ? 7 : 0 };
+  ring.classList.add("entrance");
+  advanceShow(f, 0);
+}
+function showPanel(f, side) {
+  const p = side === 1 ? f.a.p : f.b.p;
+  const label = (p) =>
+    flag(p.c) + " " + esc(country(p.c)) + " · " + styles[p.style];
+  const corner = (p) =>
+    `<section>${pic(p.i)}<strong>${esc(p.n)}</strong><small>${label(p)}</small></section>`;
+  const rows = stats
+    .map((n, i) => {
+      const a = f.a.p.s[i],
+        b = f.b.p.s[i];
+      return `<div class="versusRow"><b style="--score:${a}%">${a}</b>${n}<b style="--score:${b}%">${b}</b></div>`;
+    })
+    .join("");
+  const title =
+    mode === 3 && data.career.contract?.title
+      ? "Ceinture en jeu"
+      : mode === 1
+        ? "Tournoi"
+        : "Face-à-face";
+  const panel = side
+    ? `<div class="lowerThird"><small>${side === 1 ? "01 / Ton coin" : "02 / Adversaire"} · ${cats[weight]}</small><strong>${esc(p.n)}</strong>${label(p)}</div>`
+    : `<div class="weighIn">${corner(f.a.p)}<div class="comparison"><strong>${title}</strong><small>${cats[weight]} · ${f.rounds} × ${f.time} s</small>${rows}</div>${corner(f.b.p)}</div>`;
+  return `<div class="broadcast ${side ? "arrival" : "matchup"}" style="--corner:${side === -1 ? "var(--b)" : "var(--l)"}"><div class="venue"><b>BP</b> ${esc(f.o.n)} &nbsp; / &nbsp; ${esc(f.o.v)}</div>${panel}<button class="skipShow" onclick="finishShow(F)">Passer  »</button><div class="showProgress"></div></div>`;
+}
+function advanceShow(f, dt) {
+  const w = f.walkout,
+    t = (w.time += dt);
+  if (t >= 11.5) return finishShow(f);
+  const side = t < 3.5 ? 1 : t < 7 ? -1 : 0;
+  if (side !== w.side) {
+    w.side = side;
+    hud.querySelector(".broadcast")?.remove();
+    hud.insertAdjacentHTML("beforeend", showPanel(f, side));
+    w.line = hud.querySelector(".showProgress");
+  }
+  w.progress = side ? (t - (side === 1 ? 0 : 3.5)) / 3.5 : (t - 7) / 4.5;
+  w.line.style.transform = "scaleX(" + w.progress + ")";
+  for (const p of [f.a, f.b])
+    p.x =
+      -p.s *
+      (0.91 + (side === p.s ? 3.79 * Math.max(0, 1 - w.progress / 0.8) : 0));
+  if (data.sound)
+    samples.crowd.volume = side
+      ? 0.44 + 0.49 * Math.sin(Math.PI * w.progress)
+      : 0.58;
+}
+function finishShow(f) {
+  if (!f?.walkout || f.phase !== "intro") return;
+  f.walkout = null;
+  f.a.x = -0.91;
+  f.b.x = 0.91;
+  hud.querySelector(".broadcast")?.remove();
+  ring.classList.remove("entrance");
+  clearMotion(f);
+  samples.crowd.volume = 0.58;
+}
 function startFight(a, b, o, rounds) {
   if (portraitMode()) return;
   if (!window.buildArena)
@@ -405,6 +471,7 @@ function startFight(a, b, o, rounds) {
   bindFightTouches($("#hud .control"));
   bindStick(f);
   bindAttackButtons(document.querySelectorAll(".key"));
+  beginShow(f);
   try {
     f.arena = buildArena(f);
   } catch (err) {
@@ -462,6 +529,7 @@ function release(k) {
   document.querySelector('[data-key="' + k + '"]')?.classList.remove("down");
 }
 function press(k) {
+  if (F?.walkout) return;
   if (!F || (F.phase !== "live" && F.phase !== "intro")) return;
   held.add(k);
   document.querySelector('[data-key="' + k + '"]')?.classList.add("down");
@@ -503,6 +571,11 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Escape" || e.key === "p") {
     e.preventDefault();
     if (!e.repeat) pauseFight();
+    return;
+  }
+  if (F.walkout && [" ", "Enter"].includes(e.key)) {
+    e.preventDefault();
+    if (!e.repeat) finishShow(F);
     return;
   }
   let k = key(e);
@@ -560,6 +633,9 @@ function pad() {
       if (k === "pause") {
         if (F.phase === "pause") resume();
         else pauseFight();
+      } else if (F.walkout && i === 0) {
+        finishShow(F);
+        gameKeys.add(k);
       } else press(k);
     } else if (!on && gameKeys.delete(k)) release(k);
   });
@@ -893,6 +969,10 @@ function recoil(f, dt) {
   }
 }
 function tick(f, dt) {
+  if (f.walkout) {
+    if (f.phase === "intro") advanceShow(f, dt);
+    return;
+  }
   if (f.phase === "live" || f.phase === "out") recoil(f, dt);
   const prev = f.previous;
   if (
@@ -1396,6 +1476,7 @@ function resume() {
   clearMotion(F);
 }
 function leave() {
+  ring.classList.remove("entrance");
   cancelAnimationFrame(raf);
   modal.close();
   F.arena.dispose();
@@ -1426,7 +1507,7 @@ function loop(now) {
       while (dt > 0) {
         let sub = Math.min(dt, 0.016);
         tick(f, sub);
-        record(f);
+        if (!f.walkout) record(f);
         if (f.phase === "result" || f.phase === "break" || f.freeze > 0) break;
         dt -= sub;
       }
@@ -1449,6 +1530,7 @@ function drillHint(f) {
   return "Série " + (1 + f.drill) + "/" + drillKeys.length + " · " + label;
 }
 function drawHUD(f) {
+  if (f.walkout) return;
   positionHUD(f);
   let n = Math.max(0, Math.ceil(f.time));
   $("#timer").textContent =
