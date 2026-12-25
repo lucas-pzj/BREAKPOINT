@@ -10,7 +10,7 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black" />
-    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="manifest" href="manifest.webmanifest?v=7.2" />
     <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png" />
     <title>BREAKPOINT</title>
     <meta name="application-name" content="BREAKPOINT" />
@@ -18,9 +18,17 @@
     <meta name="description" content="Le jeu de MMA signé CVG. Crée ton athlète, signe tes contrats et vise la ceinture dans Road to Glory." />
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
     <link rel="preload" href="assets/hero.webp" as="image" />
-    <link rel="stylesheet" href="style.css?v=7.1" />
+    <link rel="stylesheet" href="style.css?v=7.2" />
   </head>
   <body>
+    <dialog id="rotate" aria-labelledby="turnTitle" aria-describedby="turnHint">
+      <div>
+        <div class="turnBrand">BREAK<em>POINT</em></div>
+        <div class="turnPhone" aria-hidden="true"><img src="icon.svg" alt=""></div>
+        <h2 id="turnTitle">Tourne ton écran</h2>
+        <p id="turnHint">BREAKPOINT se joue en paysage.<br>Si l’écran reste vertical, désactive le verrouillage de la rotation.</p>
+      </div>
+    </dialog>
     <main id="menu"></main>
     <section id="match" hidden>
       <div id="view"></div>
@@ -28,10 +36,10 @@
     </section>
     <dialog id="modal"></dialog>
     <script src="promos.js"></script>
-    <script src="menu.js?v=7.1"></script>
+    <script src="menu.js?v=7.2"></script>
     <script src="career.js"></script>
     <script src="grappling.js"></script>
-    <script src="fight.js?v=7.1"></script>
+    <script src="fight.js?v=7.2"></script>
     <script defer src="assets/three.js"></script>
     <script defer src="scene.js"></script>
   </body>

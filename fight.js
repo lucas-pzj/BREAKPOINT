@@ -326,6 +326,7 @@ function combatant(p, s) {
   };
 }
 function startFight(a, b, o, rounds) {
+  if (portraitMode()) return;
   if (!window.buildArena)
     return pop("Chargement", "<p>La 3D démarre. Réessaie dans un instant.</p>");
   modal.close();
@@ -490,7 +491,7 @@ function key(e) {
   );
 }
 window.addEventListener("keydown", (e) => {
-  if (!F || modal.open) return;
+  if (portraitMode() || !F || modal.open) return;
   if (F.phase === "replay") {
     if (!e.repeat && e.key === "Escape") stopReplay();
     if (e.key === " ") {
@@ -1388,6 +1389,7 @@ function pauseMenu() {
   );
 }
 function resume() {
+  if (portraitMode()) return;
   modal.close();
   F.phase = F.prev;
   last = performance.now();
@@ -1406,6 +1408,11 @@ function leave() {
 }
 function loop(now) {
   if (!F) return;
+  if (portraitMode()) {
+    last = now;
+    raf = requestAnimationFrame(loop);
+    return;
+  }
   let f = F;
   let dt = Math.min(0.2, (now - last) / 1000);
   last = now;
@@ -1476,4 +1483,33 @@ function drawHUD(f) {
           : "";
   $("#flash").style.opacity = f.a.hurt * 2;
   grappleHUD(f);
+}
+
+// Use a second top-layer dialog so an existing menu, break or result
+// keeps its content and focus while the device is being turned.
+function updateOrientation() {
+  const gate = document.getElementById("rotate");
+  if (portraitMode()) {
+    if (F && ["intro", "live"].includes(F.phase)) pauseFight();
+    if (F?.phase === "replay") {
+      F.filmPaused = true;
+      $("#filmPlay").textContent = "Lire";
+    }
+    if (!gate.open) gate.showModal();
+  } else {
+    if (gate.open) gate.close();
+    last = performance.now();
+  }
+  mix();
+}
+if (verticalScreen) {
+  document
+    .getElementById("rotate")
+    .addEventListener("cancel", (e) => e.preventDefault());
+  if (verticalScreen.addEventListener)
+    verticalScreen.addEventListener("change", updateOrientation);
+  else verticalScreen.addListener(updateOrientation);
+  window.addEventListener("pageshow", updateOrientation);
+  if (appDisplay()) requestLandscape();
+  updateOrientation();
 }

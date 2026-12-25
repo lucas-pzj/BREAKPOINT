@@ -4,6 +4,7 @@
   "lang": "fr",
   "start_url": "./",
   "scope": "./",
+  "orientation": "landscape",
   "display": "standalone",
   "background_color": "#08090a",
   "theme_color": "#090909",
