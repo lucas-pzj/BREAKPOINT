@@ -920,22 +920,39 @@ function buildArena(f, mount = view, sharedRenderer = null) {
     let weights = [],
       colors = new T.BufferAttribute(new Float32Array(pos.count * 3), 3);
     for (let i = 0; i < pos.count; i++) {
+      const dz =
+        key === "headDamage"
+          ? Math.abs(pos.getZ(i)) - Math.abs(center[2])
+          : pos.getZ(i) - center[2];
       const d =
         ((pos.getX(i) - center[0]) / radius[0]) ** 2 +
         ((pos.getY(i) - center[1]) / radius[1]) ** 2 +
-        ((pos.getZ(i) - center[2]) / radius[2]) ** 2;
+        (dz / radius[2]) ** 2;
       weights.push(Math.exp(-d));
     }
     geometry.setAttribute("color", colors);
     mesh.material = mesh.material.clone();
     mesh.material.vertexColors = true;
-    let lastDamage = -1;
+    let lastDamage = -1,
+      lastLeft = -1,
+      lastRight = -1;
     updates.push((p) => {
-      if (p[key] === lastDamage) return;
+      if (
+        p[key] === lastDamage &&
+        (key !== "headDamage" ||
+          (lastLeft === p.leftEye && lastRight === p.rightEye))
+      )
+        return;
+      lastLeft = p.leftEye;
+      lastRight = p.rightEye;
       lastDamage = p[key];
       const intensity = 1 - Math.exp(-p[key] / 18);
       for (let i = 0; i < pos.count; i++) {
-        const w = weights[i] * intensity;
+        const fraction =
+          key === "headDamage" && (p.leftEye || p.rightEye)
+            ? 0.18 + 0.82 * clamp(eyeLoad(p, Math.sign(pos.getZ(i))) / 32, 0, 1)
+            : 1;
+        const w = weights[i] * intensity * fraction;
         colors.setXYZ(i, 1 - 0.49 * w, 1 - 0.94 * w, 1 - 0.23 * w);
       }
       colors.needsUpdate = true;
@@ -1100,6 +1117,7 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       }
     };
   }
+  const examFocus = vec();
   function model(p) {
     const first = scene.children.length;
     let id = p.p.i,
@@ -1258,27 +1276,83 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       [0.07, 0.045, 0.06],
       updates,
     );
-    const swelling = ball(
-      head,
-      mat(tone),
-      0.083,
-      -0.012,
-      0.056 * p.s,
-      0.013,
-      0.011,
-      0.022,
-    );
-    const normal = new T.Color(tone),
-      purple = new T.Color(0x632837);
-    updates.push((p) => {
-      let t = clamp((p.headDamage - 9) / 45, 0, 1);
-      swelling.visible = t > 0;
-      swelling.scale.set(
-        0.013 + 0.009 * t,
-        0.008 + 0.012 * t,
-        0.02 + 0.011 * t,
+
+    for (const side of [-1, 1]) {
+      const shape = face.geometry.attributes.position;
+      const patch = [];
+      for (let j = 0; j < shape.count; j++) {
+        const x = shape.getX(j),
+          y = shape.getY(j),
+          z = shape.getZ(j);
+        if (x < 0 || side * z < 0.01) continue;
+        const w = bell(y + 0.012, 0.023) * bell(z * side - 0.049, 0.032);
+        patch.push({ j, x, y, z, w });
+      }
+      let lastSize = -1;
+      const cut = ball(
+        head,
+        mat(0x7e2727),
+        0.099,
+        0.033,
+        0.044 * side,
+        0.003,
+        0.002,
+        0.013,
       );
-      swelling.material.color.copy(normal).lerp(purple, 0.83 * t);
+      cut.name = "browCut";
+      cut.rotation.set(-side * 0.28, -side * 0.52, 0, "YXZ");
+      updates.push((p) => {
+        const local = eyeLoad(p, side);
+        const intensity = clamp((local - 7) / 56, 0, 1);
+        if (intensity !== lastSize) {
+          lastSize = intensity;
+          for (const { j, x, y, z, w } of patch) {
+            const offset = intensity * w;
+            shape.setXYZ(
+              j,
+              x + 0.014 * offset,
+              y + 0.006 * offset,
+              z + side * 0.007 * offset,
+            );
+          }
+          shape.needsUpdate = true;
+          face.geometry.computeVertexNormals();
+          weldSeam(face.geometry, 30);
+        }
+        cut.visible = (side > 0 ? p.rightCut : p.leftCut) >= 2;
+      });
+    }
+    const drops = [];
+    const bead = mat(0xaba39d, 0xffffff, 72);
+    for (const side of [-1, 1]) {
+      for (let j = 0; j < [1, 3, 5][data.quality]; j++) {
+        const drop = ball(head, bead, 0, 0, 0, 0.0018, 0.0027, 0.0017);
+        drop.name = "perspiration";
+        drops.push({ drop, side, j });
+      }
+    }
+    updates.push((p) => {
+      const wet = p.sweat || 0;
+      for (const surface of [skin, torso.material, face.material]) {
+        surface.specular.setRGB(
+          0.04 + 0.25 * wet,
+          0.029 + 0.24 * wet,
+          0.025 + 0.235 * wet,
+        );
+        surface.shininess = 27 + 39 * wet;
+      }
+      for (const { drop, side, j } of drops) {
+        drop.visible = wet > 0.09 + j * 0.15;
+        if (!drop.visible) continue;
+        const slide = (f.elapsed * 0.21 + j * 0.47 + side * 0.24 + 1) % 1;
+        const y = 0.068 - slide * 0.024,
+          z = side * (0.015 + 0.01 * j);
+        const x =
+          (0.102 - (y - 0.044) * 0.42) * Math.sqrt(1 - (z / 0.091) ** 2) +
+          0.001;
+        drop.position.set(x, y, z);
+        drop.scale.y = 0.0018 + 0.0025 * slide;
+      }
     });
     const lip = mat(
       new T.Color(tone).multiply(new T.Color(0xe99592)),
@@ -1332,22 +1406,12 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       ball(head, skin, -0.016, -0.022, 0.103 * r, 0.007, 0.013, 0.003);
       const eye = group(head);
       eye.name = "eye";
-      eye.position.set(0.092, 0.007, r * 0.04);
+      eye.position.set(0.094, 0.007, r * 0.04);
       eye.rotation.y = -r * 0.32;
       ball(eye, bone, 0, 0, 0, 0.007, 0.006, 0.019);
       ball(eye, iris, 0.006, 0, -0.002 * r, 0.0035, 0.006, 0.007);
       ball(eye, dark, 0.009, 0, -0.002 * r, 0.0015, 0.004, 0.004);
       ball(eye, hair, 0.004, 0.005, 0, 0.003, 0.0016, 0.018);
-      ball(
-        head,
-        skin,
-        0.088,
-        -0.012,
-        r * 0.052,
-        0.009,
-        0.009,
-        0.021,
-      ).rotation.y = -r * 0.51;
       ball(eye, white, 0.009, 0.002, 0, 0.001, 0.0015, 0.0015);
       const brow = ball(
         head,
@@ -1362,8 +1426,7 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       brow.rotation.order = "YXZ";
       brow.rotation.y = -r * 0.42;
       updates.push((p, e) => {
-        eye.scale.y =
-          e.eye * (1 - (p.s === r ? Math.min(0.72, p.headDamage / 106) : 0));
+        eye.scale.y = e.eye * (1 - Math.min(0.89, eyeLoad(p, r) / 84));
         brow.position.y = 0.024 - 0.009 * e.brow;
         brow.rotation.x = -r * (0.11 + 0.22 * e.brow);
       });
@@ -1553,15 +1616,32 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       });
     }
     const pieces = scene.children.slice(first);
-    let shown = true;
+    let shown = true,
+      portrait = false;
     return function update() {
-      const visible = !f.walkout?.side || p.s === f.walkout.side;
-      if (visible !== shown) {
+      const visible = f.exam
+        ? p.s === f.exam.s
+        : !f.walkout?.side || p.s === f.walkout.side;
+      if (visible !== shown || portrait !== !!f.exam) {
+        portrait = !!f.exam;
         for (const node of pieces) node.visible = visible;
         shown = visible;
       }
       if (!visible) return;
-      let P = pose(f, p),
+      const display = f.exam
+        ? {
+            ...f,
+            ground: 0,
+            clinch: 0,
+            previous: null,
+            grip: null,
+            lock: null,
+            spin: 0,
+            a: { ...f.a, x: -0.91, z: 0, impact: null },
+            b: { ...f.b, x: 0.91, z: 0, impact: null },
+          }
+        : f;
+      let P = pose(display, p.s === 1 ? display.a : display.b),
         { s, hip, chest } = P;
       const features = expression(f, p);
       for (const apply of updates) apply(p, features);
@@ -1581,6 +1661,14 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       head.position.copy(P.head);
       spray(p);
       head.rotation.set(0, facing + P.turn, P.tilt, "YZX");
+      if (f.exam) {
+        body.rotation.set(0, s === 1 ? 0 : Math.PI, 0);
+        head.rotation.set(0, s === 1 ? 0 : Math.PI, -0.04, "YZX");
+        for (const node of pieces)
+          node.visible = node === head || node === body;
+        examFocus.copy(P.head);
+        return;
+      }
       limbs.forEach((l, i) => {
         let { shoulder, elbow, hand } = P.arms[i],
           { thigh, knee, foot } = P.legs[i];
@@ -1639,6 +1727,25 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       rim.intensity = 0;
       if (f.walkout && !side) return;
       models.forEach((fn) => fn());
+      if (f.exam) {
+        const { s, side, t } = f.exam,
+          angle = side * (0.32 + 0.065 * Math.min(1, t / 2));
+        const radius = 0.68;
+        const lateral = radius * camera.aspect * 0.103;
+        camera.position.set(
+          examFocus.x + s * radius * Math.cos(angle),
+          examFocus.y + 0.018,
+          examFocus.z + s * radius * Math.sin(angle),
+        );
+        camera.lookAt(
+          examFocus.x - s * lateral * Math.sin(angle),
+          examFocus.y - 0.038,
+          examFocus.z + s * lateral * Math.cos(angle),
+        );
+        for (const w of walls) w.visible = false;
+        renderer.render(scene, camera);
+        return;
+      }
       if (side) {
         const actor = side === 1 ? f.a : f.b,
           u = f.walkout.progress;
