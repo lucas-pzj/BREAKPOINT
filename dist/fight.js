@@ -170,7 +170,7 @@ function syncTouchZoom(force = false) {
     zoom &&
     (!wasZoomed || force === true) &&
     F &&
-    ["live", "intro"].includes(F.phase)
+    ["live", "intro", "exam"].includes(F.phase)
   )
     pauseFight();
   wasZoomed = zoom;
@@ -302,6 +302,13 @@ function combatant(p, s) {
     downs: 0,
     points: 0,
     legs: 0,
+    leftEye: 0,
+    rightEye: 0,
+    leftCut: 0,
+    rightCut: 0,
+    examined: 0,
+    reviewAt: null,
+    sweat: 0,
     headDamage: 0,
     bodyDamage: 0,
     legDamage: 0,
@@ -437,7 +444,7 @@ function startFight(a, b, o, rounds) {
   clearMotion(f);
   mix();
   hud.innerHTML =
-    '<div class="topHud">' +
+    '<aside id="examPanel" role="status"><small id="examClock"></small><h3>Médecin de cage</h3><strong id="examName"></strong><p id="examInjury"></p><b id="examVerdict"></b></aside><div class="topHud">' +
     meter(a, "a") +
     '<div class="mid timer"><b id="timer"></b><div class="meta" id="round"></div></div>' +
     meter(b, "b") +
@@ -513,7 +520,104 @@ function applyWear(p, c) {
   p.carry = load;
   if (key === "legDamage") p.legs = load * 0.006;
 }
+// Fictional game balance. Keep injury fields scalar so replay frames stay independent.
+function eyeLoad(p, r) {
+  return (r > 0 ? p.rightEye : p.leftEye) || 0;
+}
+function facialHit(p, k, amount) {
+  const side = k === "j" ? -1 : 1;
+  const key = side > 0 ? "rightEye" : "leftEye";
+  p[key] = Math.min(100, p[key] + amount);
+  if (amount >= 9) p[side > 0 ? "rightCut" : "leftCut"] += 1;
+}
+function examDue(p) {
+  const worst = Math.max(p.leftEye, p.rightEye);
+  const stop = worst >= 76 || (worst >= 58 && p.headDamage >= 88);
+  if (stop) return 2;
+  return worst >= 45 && !p.examined ? 1 : 0;
+}
+function injuryNote(p) {
+  const side = p.rightEye >= p.leftEye ? 1 : -1;
+  const severity = eyeLoad(p, side);
+  if (severity < 12) return "";
+  const cut = (side > 0 ? p.rightCut : p.leftCut) >= 2;
+  return (
+    (side > 0 ? "Œil droit" : "Œil gauche") +
+    (severity >= 45 ? " très gonflé" : severity >= 24 ? " gonflé" : " marqué") +
+    (cut ? " · Arcade ouverte" : "")
+  );
+}
+function ringsideReport(f) {
+  const rows = [f.a, f.b]
+    .filter((p) => p?.p && injuryNote(p))
+    .map(
+      (p) =>
+        "<div><b>" +
+        esc(p.p.n) +
+        "</b> · " +
+        injuryNote(p) +
+        (p.examined
+          ? p.examined === 2
+            ? " · Arrêt médical"
+            : " · Examen effectué"
+          : "") +
+        "</div>",
+    );
+  return rows.length
+    ? '<div class="injuryReport">' + rows.join("") + "</div>"
+    : "";
+}
+function startExam(f, p) {
+  const check = examDue(p);
+  if (!check || mode === 2 || f.phase !== "live" || f.lock || p.hp <= 0)
+    return false;
+  const side = p.rightEye >= p.leftEye ? 1 : -1;
+  f.exam = { s: p.s, side, stop: check === 2, t: 0 };
+  f.phase = "exam";
+  p.reviewAt = null;
+  f.queueTime = f.freeze = f.shake = f.protect = 0;
+  if (f.scout) f.scout.combo = "";
+  clearMotion(f);
+  for (const actor of [f.a, f.b]) {
+    actor.guard = false;
+    actor.action = null;
+    actor.stride = actor.shuffle = actor.walk = actor.side = 0;
+  }
+  f.grip = null;
+  ring.classList.add("examining");
+  $("#examName").textContent = p.p.n;
+  $("#examInjury").textContent = injuryNote(p);
+  $("#examVerdict").textContent = "Examen en cours…";
+  $("#examClock").textContent = "Round " + f.r + " · Chrono arrêté";
+  return true;
+}
+function examine(f, dt) {
+  const e = f.exam;
+  e.t += dt;
+  if (e.t >= 1.45)
+    $("#examVerdict").textContent = e.stop
+      ? "Arrêt médical · TKO"
+      : "Reprise autorisée";
+  if (e.t < 3.4) return;
+  f.exam = null;
+  ring.classList.remove("examining");
+  f.cameraCut = true;
+  clearMotion(f);
+  (e.s === 1 ? f.a : f.b).examined = e.stop ? 2 : 1;
+  if (e.stop) {
+    f.finishName = "TKO · Arrêt médical";
+    endFight(e.s === -1, "TKO");
+  } else {
+    f.phase = "intro";
+    f.restart = true;
+    f.delay = 1.2;
+    f.brain = 0.36;
+    f.ttl = 0;
+  }
+}
 function resetDamage(p) {
+  p.reviewAt = null;
+  p.leftEye = p.rightEye = p.leftCut = p.rightCut = p.examined = p.sweat = 0;
   p.headDamage = p.bodyDamage = p.legDamage = p.legs = 0;
 }
 function markHit(p, zone, amount) {
@@ -793,6 +897,11 @@ function hit(p, q, m) {
         ? "bodyDamage"
         : "headDamage";
     markHit(q, zone, amount);
+    if (zone === "headDamage") {
+      facialHit(q, m.k, amount);
+      if (mode !== 2 && examDue(q) && q.reviewAt == null)
+        q.reviewAt = f.elapsed + 0.29;
+    }
     if (m.k !== "u") p.hits++;
     if (counter && m.k !== "u") p.counters++;
     if (body) {
@@ -1169,6 +1278,12 @@ function recoil(f, dt) {
   }
 }
 function tick(f, dt) {
+  if (f.phase === "exam") return examine(f, dt);
+  if (f.phase === "live" && mode !== 2 && !f.lock && !f.grip && f.time > dt) {
+    for (const p of [f.a, f.b])
+      if (p.reviewAt != null && f.elapsed >= p.reviewAt && startExam(f, p))
+        return;
+  }
   if (f.walkout) {
     if (f.phase === "intro") advanceShow(f, dt);
     return;
@@ -1193,7 +1308,10 @@ function tick(f, dt) {
       f.phase = "live";
       f.go = 0.45;
       audio("gong", 0.8);
-      if (!f.practice) cue("Avance pour entrer à portée", 1.5);
+      if (f.restart) {
+        f.restart = false;
+        cue("Reprise !", 0.65);
+      } else if (!f.practice) cue("Avance pour entrer à portée", 1.5);
     }
     return;
   }
@@ -1226,6 +1344,12 @@ function tick(f, dt) {
   f.time -= dt;
   if (mode !== 2 && f.time <= 0) return bell();
   let { a, b } = f;
+  for (const p of [a, b])
+    p.sweat = Math.min(
+      1,
+      p.sweat +
+        dt * (0.009 + 0.024 * (1 - p.energy / 100) + (p.action ? 0.015 : 0)),
+    );
   if (f.lock) {
     if (f.elapsed - f.lock.at >= f.lock.span) lockBeat(f, null);
     return;
@@ -1329,6 +1453,7 @@ function bell() {
 function cornerPanel(f) {
   return (
     damageReport(f.a, f.b) +
+    ringsideReport(f) +
     '<h3>Dans ton coin</h3><div class="corner">' +
     ["Santé", "Visage", "Corps", "Jambes"]
       .map((label, i) =>
@@ -1347,7 +1472,7 @@ function cornerPanel(f) {
 }
 const cornerText = [
   "Récupère 15 points de santé.",
-  "Récupère 9 points de santé et réduis les dégâts à la tête de 20 points.",
+  "Récupère 9 points de santé et réduis les dégâts à la tête de 20 points. Le coin soigne aussi les arcades.",
   "Récupère 9 points de santé et réduis les dégâts au corps de 20 points.",
   "Récupère 9 points de santé et réduis les dégâts aux jambes de 20 points.",
 ];
@@ -1379,6 +1504,7 @@ function nextRound() {
   f.r++;
   f.time = data.round;
   f.phase = "intro";
+  f.restart = false;
   f.delay = 1.2;
   f.queueTime = 0;
   clearMotion(F);
@@ -1386,7 +1512,14 @@ function nextRound() {
     p.score = 0;
     p.energy = 100;
     p.recover = 0;
-    const choice = p === f.a ? f.corner : 0;
+    p.sweat *= 0.38;
+    const choice = p === f.a ? f.corner : p.examined ? 1 : 0;
+    if (choice === 1) {
+      const scale = Math.max(0, 1 - 20 / Math.max(1, p.headDamage));
+      p.leftEye *= scale;
+      p.rightEye *= scale;
+      p.leftCut = p.rightCut = 0;
+    }
     p.hp = Math.min(100, p.hp + (choice ? 9 : 15));
     if (choice) {
       const key = damageKeys[choice - 1];
@@ -1396,6 +1529,7 @@ function nextRound() {
     p.x = -p.s * 0.91;
     p.z = p.steps = p.shuffle = p.stride = p.side = p.walk = 0;
     p.guard = false;
+    p.reviewAt = examDue(p) ? f.elapsed + 1.2 : null;
     p.impact = null;
     p.slipUntil = p.winded = p.counterUntil = p.hurt = p.stun = 0;
   }
@@ -1496,6 +1630,7 @@ function result() {
       f.r +
       "</em>" +
       damageReport(f.a, f.b) +
+      ringsideReport(f) +
       "<details><summary>Statistiques du combat</summary>" +
       summary() +
       "</details>" +
@@ -1687,7 +1822,7 @@ function stopReplay() {
 }
 function pauseFight() {
   if (F?.phase === "replay") return stopReplay();
-  if (!F || !["live", "intro"].includes(F.phase)) return;
+  if (!F || !["live", "intro", "exam"].includes(F.phase)) return;
   F.prev = F.phase;
   F.phase = "pause";
   clearMotion(F);
@@ -1706,6 +1841,7 @@ function pauseMenu() {
       F.o.v +
       "</p>" +
       act("Reprendre", "resume()") +
+      ringsideReport(F) +
       tacticalHint(F) +
       (mode === 2 && F.practice
         ? act("Recommencer l’exercice", "resetPractice()", "alt")
@@ -1730,6 +1866,7 @@ function resume() {
   clearMotion(F);
 }
 function leave() {
+  ring.classList.remove("examining");
   ring.classList.remove("entrance");
   cancelAnimationFrame(raf);
   modal.close();
@@ -1755,7 +1892,7 @@ function loop(now) {
     pad();
   } catch {}
   if (f.phase === "replay") playFrame(f, dt);
-  else if (["live", "intro", "out"].includes(f.phase)) {
+  else if (["live", "intro", "out", "exam"].includes(f.phase)) {
     if (f.freeze > 0) f.freeze -= dt;
     else
       while (dt > 0) {
@@ -1784,7 +1921,7 @@ function drillHint(f) {
   return "Série " + (1 + f.drill) + "/" + drillKeys.length + " · " + label;
 }
 function drawHUD(f) {
-  if (f.walkout) return;
+  if (f.walkout || f.exam) return;
   positionHUD(f);
   let n = Math.max(0, Math.ceil(f.time));
   $("#timer").textContent =
@@ -1811,9 +1948,13 @@ function drawHUD(f) {
     f.phase === "intro"
       ? mode === 2
         ? "SPARRING"
-        : "ROUND " + f.r
+        : f.restart
+          ? "REPRISE"
+          : "ROUND " + f.r
       : f.phase === "out" || f.phase === "result"
-        ? f.method
+        ? f.finishName === "TKO · Arrêt médical"
+          ? "ARRÊT MÉDICAL"
+          : f.method
         : f.go > 0
           ? "FIGHT !"
           : "";
@@ -1826,7 +1967,7 @@ function drawHUD(f) {
 function updateOrientation() {
   const gate = document.getElementById("rotate");
   if (portraitMode()) {
-    if (F && ["intro", "live"].includes(F.phase)) pauseFight();
+    if (F && ["intro", "live", "exam"].includes(F.phase)) pauseFight();
     if (F?.phase === "replay") {
       F.filmPaused = true;
       $("#filmPlay").textContent = "Lire";

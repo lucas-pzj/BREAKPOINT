@@ -2891,3 +2891,64 @@ html.zoomed #match .control * {
     animation: none;
   }
 }
+
+/* V11 — interruption médicale */
+#examPanel,
+#match.examining #hud > :not(#examPanel):not(.pause) {
+  display: none;
+}
+#match.examining #view {
+  background-size: cover;
+}
+#match.examining #hud {
+  background:
+    linear-gradient(90deg, #03060afa 0%, #06090ed9 40%, transparent 60%),
+    linear-gradient(0deg, #02050b 0%, transparent 20%);
+}
+#match.examining #examPanel {
+  display: block;
+  position: absolute;
+  left: 4%;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 40%;
+  border-left: 0.45em solid #ffb84e;
+  padding: 1.2em;
+  background: #070a10db;
+  font: clamp(11px, 3.4dvh, 19px) IT;
+}
+#examPanel small {
+  color: #ffbc5a;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+#examPanel h3 {
+  font: 2.5em/0.98 BC;
+  text-transform: uppercase;
+  margin: 0.25em 0 0.45em;
+}
+#examPanel strong {
+  font: 1.65em/1 BC;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+#examPanel p {
+  font-size: 1em;
+  margin: 0.4em 0 1em;
+  color: #d4d7dc;
+}
+#examPanel b {
+  color: var(--l);
+  text-transform: uppercase;
+}
+.injuryReport {
+  font: 14px/1.45 IT;
+  border-left: 3px solid #ffb84e;
+  background: #ffb84e10;
+  padding: 10px 12px;
+  color: #e5e4e6;
+  margin: 10px 0;
+}
+.injuryReport b {
+  color: #ffbe61;
+}

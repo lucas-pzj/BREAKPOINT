@@ -253,6 +253,85 @@ for (let option = 0; option < 4; option++) {
 console.log(
   "V3 · Deux projections, trois zones, quatre choix de coin, prime et récupération validés.",
 );
+{
+  const priorMode = mode;
+  mode = 0;
+  for (const s of [-1, 1]) {
+    const f = duel(),
+      p = s === 1 ? f.a : f.b;
+    f.o = orgs[0];
+    f.tape = [];
+    f.arena = { draw() {} };
+    step(f, 4);
+    const clean = frame(f);
+    p.impact = { at: 0, zone: "head", k: "k", strength: 1 };
+    markHit(p, "headDamage", 48);
+    facialHit(p, "k", 24);
+    facialHit(p, "k", 24);
+    p.reviewAt = 0.29;
+    assert.equal(p.leftEye, 0);
+    assert.equal(p.rightEye, 48);
+    assert.equal(clean[s === 1 ? "a" : "b"].rightEye, 0);
+    assert(injuryNote(p).includes("Arcade ouverte"));
+    step(f, 28);
+    assert.equal(f.phase, "exam");
+    const frozen = [f.time, f.elapsed, p.energy];
+    press("k");
+    assert(!held.has("k"));
+    pauseFight();
+    assert.equal(f.phase, "pause");
+    resume();
+    assert.equal(f.phase, "exam");
+    step(f, 160);
+    assert.deepEqual([f.time, f.elapsed, p.energy], frozen);
+    f.brain = 100; // Isolate the restart from random CPU attacks.
+    step(f, 195);
+    f.brain = 100;
+    step(f, 125);
+    assert.equal(f.phase, "live");
+    assert.equal(examDue(p), 0);
+    markHit(p, "headDamage", 31);
+    facialHit(p, "i", 31);
+    p.reviewAt = f.elapsed + 0.29;
+    p.impact = { at: f.elapsed, zone: "head", k: "i", strength: 1 };
+    const logs = data.log.length;
+    step(f, 540);
+    assert.equal(f.phase, "result");
+    assert.equal(f.w, s === -1);
+    assert.equal(f.method, "TKO");
+    assert.equal(p.hp, 100);
+    assert.equal(data.log[0].method, "TKO · Arrêt médical");
+    assert.equal(data.log.length, logs + 1);
+    const saved = JSON.stringify(data);
+    startReplay();
+    scrubReplay(0.45);
+    stopReplay();
+    assert.equal(JSON.stringify(data), saved);
+    assert.equal(p.rightEye, 79);
+  }
+  const g = duel();
+  g.rounds = 2;
+  const p = g.a;
+  markHit(p, "headDamage", 50);
+  facialHit(p, "j", 50);
+  p.leftCut = 2;
+  bell();
+  focusCorner(1);
+  nextRound();
+  assert.equal(p.leftEye, 30);
+  assert.equal(p.leftCut, 0);
+  mode = 2;
+  facialHit(p, "j", 55);
+  g.phase = "live";
+  assert(!startExam(g, p));
+  resetDamage(p);
+  assert.equal(injuryNote(p), "");
+  mode = priorMode;
+  console.log(
+    "V11 · Examens, reprise, TKO médical des deux côtés, soin des arcades et ralenti vérifiés.",
+  );
+}
+
 // Exercise actual Three.js mesh generation in Node without requiring a GPU.
 {
   const stub = () => {};
@@ -347,6 +426,20 @@ console.log(
   const arena = buildArena(demo);
   for (let i = 0; i < 2; i++) arena.draw();
   const before = buffer;
+  demo.exam = { s: 1, side: 1, t: 0.5 };
+  arena.draw();
+  const unmarked = buffer;
+  facialHit(demo.a, "k", 53);
+  markHit(demo.a, "headDamage", 53);
+  demo.a.sweat = 0.91;
+  arena.draw();
+  assert(buffer.some((v, i) => v !== unmarked[i]));
+  resetDamage(demo.a);
+  arena.draw();
+  assert.deepEqual(buffer, unmarked);
+  demo.exam = null;
+  arena.draw();
+  assert.deepEqual(buffer, before);
   const previousMode = mode;
   mode = 0;
   let panel;

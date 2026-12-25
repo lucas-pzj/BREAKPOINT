@@ -4,6 +4,12 @@
 
 <img src="dist/assets/cover.webp" width="300" alt="Jaquette de BREAKPOINT">
 
+## Version 11 · Médecin de cage
+
+À mesure que les frappes passent la garde, les deux côtés du visage évoluent séparément. La sueur augmente avec la durée et les efforts. Le bilan en pause et à la fin du combat détaille les marques visibles.
+
+Un œil très atteint déclenche un examen automatique avec arrêt du chrono et gros plan en 3D. Le médecin autorise la reprise ou met fin au combat par TKO. Les seuils sont des règles fictives du jeu. L’entraînement reste libre. Entre deux rounds, le soin **Visage** diminue les gonflements et traite les arcades.
+
 ## Version 10 · Adversaires et conseils du coin
 
 Les cinq styles ont leurs propres distances, enchaînements et choix de lutte. Les adversaires peuvent amorcer un jab sans toucher, interrompre une série et reculer pour reprendre leur souffle. Le niveau change notamment leur délai de réaction et la fréquence des enchaînements.

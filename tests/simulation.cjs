@@ -53,7 +53,7 @@ let c=data.career;for(let j=0;j<12;j++){let i=offers()[0].id;contract(i);assert(
 assert.equal(tier(),5);assert.equal(c.belts.length,1);console.log('Career',c.w,c.cash,c.belts);
 for(const i of [0,12]){choose(i);setup(1);makeTour();for(let j=0;j<3;j++){let f=init(...data.tour.a);endFight(true,'KO')}assert(!data.tour)}assert.equal(data.trophies,2);
 mode=0;
-for(let i=0;i<60;i++){let f=init(fighter(i%12),fighter((i+1)%12));data.diff=i%3;for(let j=0;j<3000&&f.phase==='live';j++){if(j%36===0)press(pick('jkliujkoe'));tick(f,1/60);if(j%35===0){let a=pose(f,f.a);assert(isFinite(a.arms[1].elbow.x));assert(isFinite(a.legs[0].knee.y))}}assert(f.phase==='out');assert(f.method);assert(f.a.energy>=0&&f.b.energy>=0)}
+for(let i=0;i<60;i++){let f=init(fighter(i%12),fighter((i+1)%12));data.diff=i%3;for(let j=0;j<4000&&['live','exam','intro'].includes(f.phase);j++){if(j%36===0)press(pick('jkliujkoe'));tick(f,1/60);if(j%35===0){let a=pose(f,f.a);assert(isFinite(a.arms[1].elbow.x));assert(isFinite(a.legs[0].knee.y))}}assert(f.phase==='out');assert(f.method);assert(f.a.energy>=0&&f.b.energy>=0)}
 console.log('Simulations',data.log.slice(0,60).map(x=>x.method).reduce((a,v)=>(a[v]=(a[v]||0)+1,a),{}));
 `.replace("docTest=", ""),
   context,
@@ -149,22 +149,22 @@ assert.equal(memory.get("cvgmma1"), persisted);
     assert.equal(modal.innerHTML,html);
     assert(modal.open);
     modal.close();
-    for(const phase of ["live","intro","replay","out","break","result","pause"]){
+    for(const phase of ["live","intro","exam","replay","out","break","result","pause"]){
       F={phase,o:orgs[0],time:27,elapsed:4,queueTime:.25,touch:{x:1,y:0},filmPaused:false};
       rotateDevice(true);
-      const frozen=["intro","live"].includes(phase)?"pause":phase;
+      const frozen=["intro","live","exam"].includes(phase)?"pause":phase;
       assert.equal(F.phase,frozen);
       if(phase==="replay")assert(F.filmPaused);
       loop(performance.now()+60000);
       assert.equal(F.time,27);assert.equal(F.elapsed,4);
       resume();assert.equal(F.phase,frozen);
       rotateDevice(false);assert.equal(F.phase,frozen);
-      if(["intro","live"].includes(phase)){
+      if(["intro","live","exam"].includes(phase)){
         assert.equal(F.touch,null);assert.equal(F.queueTime,0);
         resume();assert.equal(F.phase,phase);
       }
     }
-    console.log("V7.2 · Portrait bloqué, menu conservé, 7 phases de combat et reprise contrôlées.");
+    console.log("V7.2 · Portrait bloqué, menu conservé, 8 phases de combat et reprise contrôlées.");
   `,
     temp,
   );
