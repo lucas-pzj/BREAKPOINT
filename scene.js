@@ -150,25 +150,35 @@ function projectPose(f, p, target, from, blend) {
 // A short load, accelerating extension, then a slower return to guard.
 // The peak uses the damage clock, including the sampled frame just after contact.
 function strikeMotion(u) {
-  if (!u) return { drive: 0, load: 0 };
+  if (!u) return { drive: 0, load: 0, chamber: 0, rotate: 0 };
   const progress = clamp(u.t / u.h, 0, 1);
   const recovery = clamp((u.t - u.h - 0.017) / (u.d - u.h - 0.017), 0, 1);
   const kick = u.k === "i" || u.k === "l",
     early = u.k === "j" ? 0.1 : kick ? 0.29 : 0.23;
   const x = clamp((progress - early) / (1 - early), 0, 1);
   const smooth = (v) => v * v * (3 - 2 * v);
+  const drive = smooth(x) * (1 - smooth(recovery));
+  // The supporting foot and pelvis turn before the shin extends.
+  const rotate = smooth(clamp(progress * 1.35, 0, 1)) * (1 - smooth(recovery));
+  const chamber = kick
+    ? Math.max(0, rotate - drive) + 0.52 * Math.sin(Math.PI * recovery)
+    : 0;
   return {
-    drive: smooth(x) * (1 - smooth(recovery)),
+    drive,
+    rotate,
+    chamber,
     load: Math.sin(Math.PI * Math.min(1, progress / (early + 0.38))),
   };
 }
 function reaction(f, p) {
   const h = p.impact,
     age = h ? f.elapsed - h.at : 1;
+  const duration = h?.zone === "guard" ? 0.16 : h?.k === "j" ? 0.23 : 0.36;
+  const time = age / duration;
   const wave =
-    age >= 0 && age < 0.36
-      ? Math.sin(Math.PI * Math.min(1, age / 0.145)) * 0.48 +
-        Math.sin(Math.PI * Math.sqrt(age / 0.36)) * 0.66
+    time >= 0 && time < 1
+      ? Math.sin(Math.PI * Math.min(1, time / 0.4)) * 0.48 +
+        Math.sin(Math.PI * Math.sqrt(time)) * 0.66
       : 0;
   const force = wave * (h?.strength || 0);
   const face = h?.zone === "head" ? force : 0;
@@ -176,7 +186,11 @@ function reaction(f, p) {
   const ribs = h?.zone === "body" ? force : 0;
   const guard = h?.zone === "guard" ? force : 0;
   const turn = face * (h?.k === "j" ? -0.14 : h?.k === "i" ? 0.57 : 0.45);
-  return { face, leg, ribs, guard, turn, force };
+  const brace =
+    h && age >= 0 && age < 0.46 && h.push
+      ? Math.sin((Math.PI * age) / 0.46) ** 2 * h.strength
+      : 0;
+  return { face, leg, ribs, guard, turn, force, brace };
 }
 function expression(f, p) {
   const t = f.walkout?.time ?? f.elapsed,
@@ -290,7 +304,7 @@ function stance(f, p) {
       0.42 * jab -
       1.22 * hook -
       0.36 * guard -
-      0.97 * (kick ? A : 0) +
+      0.97 * (kick ? motion.rotate : 0) +
       roll +
       0.17 * lateral +
       yaw;
@@ -301,10 +315,8 @@ function stance(f, p) {
         ? f.visualPhase === "out"
         : f.phase === "out" || f.phase === "result",
     loser = out && f.w !== (p === f.a),
-    fall =
-      loser && f.method !== "Décision"
-        ? clamp((1.46 - f.delay) * 1.8, 0, 1)
-        : 0,
+    landing = loser && !f.ground ? p.landing : null,
+    fall = landing ? clamp((1.55 - f.delay) / landing.duration, 0, 1) : 0,
     down = f.ground === -s,
     top = f.ground === s;
   // Coordinates use each fighter's forward axis. On the ground their roots
@@ -417,8 +429,19 @@ function stance(f, p) {
         ),
         A,
       );
-      foot.y += Math.sin(A * 3.14) * (high ? 0.18 : 0.32) + 0.26 * load;
+      foot.y +=
+        Math.sin(A * Math.PI) * (high ? 0.07 : 0.16) +
+        (high ? 0.37 : 0.27) * motion.chamber;
+      foot.x -= 0.19 * motion.chamber;
       foot.z -= Math.sin(A * 3.14) * 0.34 + 0.12 * load;
+    }
+    if (!f.ground && !f.clinch) {
+      if (front && kick) foot.y += 0.038 * motion.rotate;
+      if (!front) {
+        foot.y += 0.071 * hook + 0.079 * R.brace;
+        foot.x += 0.105 * hook - 0.2 * R.brace;
+        foot.z -= 0.075 * R.brace;
+      }
     }
     if (yaw && kick && !front) foot.applyAxisAngle(V(0, 1, 0), -yaw);
     if (arriving)
@@ -434,6 +457,8 @@ function stance(f, p) {
       target.z -= high ? 0.055 : 0.155;
       target.y += high ? 0.018 : 0.08;
       knee.lerp(target, A);
+      knee.z -= 0.21 * motion.chamber;
+      knee.y += 0.17 * motion.chamber;
     }
     let shoulder = chest
         .clone()
@@ -461,7 +486,16 @@ function stance(f, p) {
       ),
       near,
     );
-    hand.z += r * Math.sin(near * Math.PI) * (front ? 0.019 : 0.226);
+    const arc = Math.sin(near * Math.PI);
+    hand.z += r * arc * (front ? 0.019 : 0.226);
+    if (!f.ground && !f.clinch) {
+      if (!front) hand.y += arc * (body ? -0.146 : 0.077);
+      // The free glove covers the temple as the striking shoulder comes through.
+      hand.lerp(V(0.302, 1.57, 0.108 * r), front ? hook : jab);
+      if (!front && hook)
+        hand.z +=
+          0.085 * Math.sin(Math.PI * clamp((u.t - u.h) / (u.d - u.h), 0, 1));
+    }
     hand.lerp(
       V(
         Math.min(0.9, distance - 0.09),
@@ -562,6 +596,67 @@ function stance(f, p) {
     legs.push({ thigh, knee, foot, r });
     arms.push({ shoulder, elbow, hand, r });
   }
+  // Pose from the recorded clock, including when seeking backwards in a replay.
+  // Hips land first, then the shoulders and finally the trailing gloves.
+  if (landing && fall > 0) {
+    const { wall, zone, drift } = landing;
+    const curve = (x) => {
+      x = clamp(x, 0, 1);
+      return x * x * (3 - 2 * x);
+    };
+    const fold = zone === "body",
+      buckle = zone === "leg";
+    const sink = curve(fall / 0.82),
+      settle = curve((fall - 0.22) / 0.78);
+    const rebound = clamp((1.55 - f.delay - landing.duration) / 0.2, 0, 1);
+    const bounce = 0.036 * Math.sin(Math.PI * rebound) * (wall ? 0.4 : 1);
+    const bow = Math.sin(Math.PI * fall);
+    const angle =
+      (wall ? 0.36 : 1.56) * settle -
+      (fold ? 0.84 : buckle ? 0.31 : 0.04) * bow;
+    const base = V(
+      (wall ? -0.12 : fold ? -0.24 : -0.39) * sink,
+      0.133 + bounce * 0.2,
+      drift * sink * 0.52,
+    );
+    hip.lerp(base, sink);
+    const spine = V(-Math.sin(angle), Math.cos(angle), drift * bow).normalize();
+    chest.lerp(hip.clone().addScaledVector(spine, 0.53), curve(fall * 4));
+    chest.y += bounce;
+    neck.lerp(chest.clone().addScaledVector(spine, 0.109), curve(fall * 4));
+    head.lerp(neck.clone().addScaledVector(spine, 0.108), curve(fall * 4));
+    head.y = Math.max(0.126, head.y + bounce);
+    twist *= 1 - settle;
+    for (const { thigh, knee, foot, r } of legs) {
+      const blend = curve(fall * 3);
+      thigh.lerp(hip.clone().add(V(0, 0, r * 0.107)), blend);
+      foot.lerp(
+        V(base.x + (r === 1 ? 0.79 : buckle ? 0.42 : 0.61), 0.077, r * 0.218),
+        curve((fall - (r === 1 ? 0.16 : 0)) / 0.84),
+      );
+      foot.y += 0.094 * bow * (r === 1 ? 0.4 : 1);
+      knee.lerp(
+        joint(thigh, foot, 0.448, V(0.68, 1, r * (buckle ? 1.32 : 0.49))),
+        blend,
+      );
+    }
+    for (const { shoulder, elbow, hand, r } of arms) {
+      shoulder.lerp(chest.clone().add(V(0, 0, 0.197 * r)), curve(fall * 4));
+      const reach = wall
+        ? V(0.204, 0.091, r * 0.403)
+        : V(base.x - 0.165, 0.099, r * 0.59 + base.z);
+      if (fold)
+        reach.set(base.x - 0.06, wall ? 0.29 : 0.24, base.z + r * 0.154);
+      hand.lerp(reach, curve((fall - 0.06) / 0.94));
+      const axis = hand.clone().sub(shoulder);
+      if (axis.length() > 0.68) hand.copy(shoulder).add(axis.setLength(0.68));
+      elbow.lerp(
+        joint(shoulder, hand, 0.35, V(0.42, -0.57, r * 0.75)),
+        curve(fall * 3),
+      );
+      elbow.y = Math.max(0.078, elbow.y);
+    }
+  }
   const points = [
     hip,
     chest,
@@ -571,13 +666,6 @@ function stance(f, p) {
     ...arms.flatMap((l) => [l.shoulder, l.elbow, l.hand]),
   ];
   for (let a of points) {
-    if (fall && !f.ground) {
-      let alpha = fall * 1.52,
-        xx = a.x,
-        yy = a.y - 0.12;
-      a.x = xx * Math.cos(alpha) - yy * Math.sin(alpha);
-      a.y = Math.max(0.08, 0.12 + xx * Math.sin(alpha) + yy * Math.cos(alpha));
-    }
     a.x = p.x + a.x * s;
     a.z *= s;
   }
@@ -585,7 +673,11 @@ function stance(f, p) {
     ? 1.4
     : top
       ? -0.94 - 0.29 * pin
-      : fall * 1.5 - 0.14 + hit * 0.32 - 0.34 * crumple - 0.28 * slip;
+      : fall * (landing?.wall ? 0.49 : 1.55) -
+        0.14 +
+        hit * 0.32 -
+        0.34 * crumple -
+        0.28 * slip;
   return {
     hip,
     chest,
@@ -594,8 +686,10 @@ function stance(f, p) {
     legs,
     arms,
     twist,
-    turn: arriving ? 0.28 * Math.sin(progress * 6) : R.turn,
-    pivot: kick ? A : 0,
+    turn: arriving
+      ? 0.28 * Math.sin(progress * 6)
+      : R.turn + (landing?.drift || 0) * fall,
+    pivot: kick ? motion.rotate : 0,
     fall,
     down,
     top,
@@ -1479,7 +1573,7 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       hips.rotation.set(
         0,
         facing - 0.09 * p.shuffle * s,
-        P.down ? Math.PI / 2 : P.top ? -0.24 : 0,
+        P.down ? Math.PI / 2 : P.top ? -0.24 : P.fall * 1.14,
         "YZX",
       );
       link(body, hip, chest);
@@ -1589,6 +1683,20 @@ function buildArena(f, mount = view, sharedRenderer = null) {
         replay = f.phase === "replay",
         close = replay && f.closeUp && !ground,
         orbit = replay ? (f.progress - 0.5) * 0.84 + (close ? 0.35 : 0) : 0;
+      const dropped = (
+        replay ? f.visualPhase === "out" : ["out", "result"].includes(f.phase)
+      )
+        ? f.w
+          ? f.b
+          : f.a
+        : null;
+      const collapse = dropped?.landing
+        ? clamp((1.55 - f.delay) / dropped.landing.duration, 0, 1)
+        : 0;
+      if (collapse) {
+        mid += (dropped.x - mid) * 0.38 * collapse;
+        midZ += (dropped.z - midZ) * 0.38 * collapse;
+      }
       let target = Math.max(
         (4.95 - 1.2 * ground - (f.clinch ? 0.5 : 0)) * (replay ? 0.91 : 1),
         (d + 1.23 + 0.71 * ground) / (camera.aspect * 0.567),
@@ -1622,6 +1730,7 @@ function buildArena(f, mount = view, sharedRenderer = null) {
           0.43 *
             Math.max(0, 1.14 - f.delay) *
             (f.visualPhase === "out" && f.method !== "Décision" ? 1 : 0);
+      if (collapse) y -= collapse * (close ? 0.22 : 0.18);
       const angle =
         (f.cameraSpin ?? f.spin) -
         orbit -
@@ -1637,7 +1746,7 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       const arm = zoom * (1 - 0.16 * ground);
       camera.position.set(
         focusX - sn * arm + shake(),
-        y + zoom * (0.139 + ground * 0.42) + shake(),
+        y + zoom * (0.139 + ground * 0.42 + collapse * 0.16) + shake(),
         focusZ + cs * arm + shake(),
       );
       camera.lookAt(focusX, y - (small ? 0.036 * zoom : 0) + shake(), focusZ);
@@ -1714,7 +1823,7 @@ function flatArena(f) {
       for (let p of [f.a, f.b]) {
         if (f.walkout?.side) {
           if (p.s !== f.walkout.side) continue;
-          g.translate(w * 0.1 / S - (p.x - (f.a.x + f.b.x) / 2), 0);
+          g.translate((w * 0.1) / S - (p.x - (f.a.x + f.b.x) / 2), 0);
         }
         let a = pose(f, p, true),
           col =

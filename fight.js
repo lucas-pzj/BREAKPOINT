@@ -817,6 +817,15 @@ function hit(p, q, m) {
   }
   if (m.k !== "u") {
     const guarded = blocked && !low;
+    // Resolve the impulse in the strike's original plane. A late sidestep
+    // changes the contact angle, not the aim after the fact.
+    const free = !ground && !f.clinch && !guarded;
+    const glancing = free ? Math.sin((m.aim ?? f.spin) - faceAngle(f)) : 0;
+    const sweep =
+      m.k === "j" ? 0 : low ? 0.49 : body ? 0.25 : m.k === "i" ? 0.39 : 0.35;
+    const impulse = free
+      ? Math.min(0.235, amount * 0.009) * (low ? 0.48 : body ? 0.7 : 1)
+      : 0;
     q.impact = {
       at: f.elapsed,
       k: m.k,
@@ -824,7 +833,9 @@ function hit(p, q, m) {
       zone: guarded ? "guard" : low ? "leg" : body ? "body" : "head",
       strength: guarded ? 0.35 : clamp(amount / 14, 0.28, 1.35),
       angle: f.spin,
-      push: ground || f.clinch || guarded ? 0 : amount * 0.009,
+      push: impulse,
+      lateral: impulse * clamp(sweep + glancing, -0.6, 0.65),
+      counter: !!counter,
       x: q.x,
       z: q.z,
       ground,
@@ -832,8 +843,10 @@ function hit(p, q, m) {
   }
   p.score += amount;
   if (mode !== 2 || q !== f.a) q.hp = Math.max(0, q.hp - amount);
-  f.shake = blocked ? 0.015 : amount * 0.004;
-  f.freeze = amount > 10 ? 0.073 : 0.025;
+  const absorbed = blocked && !low;
+  const force = clamp(amount / 17, 0, 1);
+  f.shake = absorbed ? 0.009 : (low ? 0.039 : body ? 0.048 : 0.072) * force;
+  f.freeze = absorbed ? 0.012 : 0.012 + 0.05 * force + (counter ? 0.012 : 0);
   audio(
     m.dmg >= 10 ? "whack" : "jab",
     blocked ? 0.42 : 1,
@@ -964,7 +977,12 @@ function recoil(f, dt) {
     if (age < 0 || age >= 0.13) continue;
     const delta =
       (1 - age / 0.13) ** 2 - Math.max(0, 1 - (age + dt) / 0.13) ** 2;
-    moveAlong(p, h.angle, -p.s * h.push * delta);
+    moveAlong(
+      p,
+      h.angle,
+      -p.s * h.push * delta,
+      -p.s * (h.lateral || 0) * delta,
+    );
     clipToMat(p);
   }
 }
@@ -998,7 +1016,18 @@ function tick(f, dt) {
     return;
   }
   if (f.phase === "out") {
+    const stop = f.w ? f.b : f.a;
+    const landing = stop.landing;
+    const before = f.delay;
     f.delay -= dt;
+    if (
+      landing &&
+      before > 1.55 - landing.duration &&
+      f.delay <= 1.55 - landing.duration
+    ) {
+      f.shake = landing.wall ? 0.022 : 0.052;
+      audio("whack", landing.wall ? 0.29 : 0.48, 0.59);
+    }
     for (const p of [f.a, f.b]) {
       p.hurt = Math.max(0, p.hurt - dt);
       p.winded = Math.max(0, p.winded - dt);
@@ -1186,6 +1215,25 @@ function endFight(win, method) {
   f.delay = 1.55;
   const winner = win ? f.a : f.b,
     loser = win ? f.b : f.a;
+  if (method === "KO" && !f.ground) {
+    const h = loser.impact;
+    const zone = h?.zone ?? "head";
+    const back = { x: loser.x, z: loser.z };
+    moveAlong(back, f.spin, -loser.s * (1.17 + (h?.push || 0)));
+    const wall = fenceGap(back) < -0.4 || fenceGap(loser) < 0.22;
+    loser.landing = {
+      zone,
+      wall,
+      duration: wall
+        ? 0.69
+        : zone === "body"
+          ? 0.81
+          : zone === "leg"
+            ? 0.61
+            : 0.56,
+      drift: h?.k === "j" ? -0.11 : h?.k === "i" ? 0.37 : 0.25,
+    };
+  }
   loser.action = null;
   f.grip = null;
   if (method === "Décision") winner.action = null;
@@ -1415,6 +1463,18 @@ function playFrame(f, dt) {
       ? "Garde"
       : recent.name || attacks[recent.k][0]
     : f.lock?.name || (f.ground || f.clinch ? grappleLabel(f) : "Ralenti");
+  if (f.visualPhase === "out" && f.method === "KO") {
+    const down = f.w ? f.b : f.a;
+    if (down.landing)
+      $("#filmLabel").textContent = down.landing.wall
+        ? "KO · Cage"
+        : down.landing.zone === "body"
+          ? "KO · Corps"
+          : down.landing.zone === "leg"
+            ? "KO · Jambe"
+            : "KO · Tête";
+  } else if (recent?.counter && recent.zone !== "guard")
+    $("#filmLabel").textContent = "Contre · " + $("#filmLabel").textContent;
   f.arena.draw();
   drawHUD(f);
 }
