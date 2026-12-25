@@ -4,6 +4,12 @@
 
 <img src="dist/assets/cover.webp" width="300" alt="Jaquette de BREAKPOINT">
 
+## Version 8 · Soir de combat
+
+Chaque duel en combat rapide, tournoi ou carrière commence par deux entrées en 3D, puis un face-à-face qui compare les cinq aptitudes. Les combattants ont de nouveaux détails sur le visage, le buste, les gants et le short. Le chrono et le ralenti démarrent après la présentation.
+
+Touche **Passer**, appuie sur **Espace** ou **Entrée**, ou utilise **A** sur une manette Xbox. Dans **Réglages → Avant-combat**, choisis la présentation complète, le face-à-face seul ou la désactivation. La réduction des animations privilégie le face-à-face par défaut. L’entraînement démarre directement.
+
 ## Version 7.2 · Paysage uniquement
 
 Le jeu demande le mode paysage à l’installation et au passage en plein écran. Quand le navigateur laisse la rotation libre, un écran d’attente bloque les commandes en portrait. Si nécessaire, désactive le verrouillage de la rotation sur ton téléphone.

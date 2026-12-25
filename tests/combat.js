@@ -347,6 +347,57 @@ console.log(
   const arena = buildArena(demo);
   for (let i = 0; i < 2; i++) arena.draw();
   const before = buffer;
+  const previousMode = mode;
+  mode = 0;
+  let panel;
+  hud.remove = () => {};
+  hud.insertAdjacentHTML = (_, html) => (panel = html);
+  demo.phase = "intro";
+  demo.rounds = 3;
+  demo.delay = 1.55;
+  beginShow(demo);
+  for (const side of [1, -1]) {
+    assert.equal(demo.walkout.side, side);
+    tick(demo, 1);
+    arena.draw();
+    assert(buffer.some((v) => v > 0));
+    press("j");
+    assert(!held.has("j"));
+    demo.phase = "pause";
+    const clock = demo.walkout.time;
+    tick(demo, 2);
+    finishShow(demo);
+    assert.equal(demo.walkout.time, clock);
+    demo.phase = "intro";
+    tick(demo, 2.5);
+  }
+  assert.equal(demo.walkout.side, 0);
+  assert(panel.includes("Face-à-face") && panel.includes("Cardio"));
+  tick(demo, 4.5);
+  assert(!demo.walkout);
+  assert.equal(demo.elapsed, 0);
+  assert.equal(demo.time, 45);
+  assert.equal(demo.a.x, -0.91);
+  assert.equal(demo.b.x, 0.91);
+  data.showtime = 1;
+  beginShow(demo);
+  assert.equal(demo.walkout.side, 0);
+  finishShow(demo);
+  assert(!demo.walkout);
+  data.showtime = 2;
+  beginShow(demo);
+  assert(!demo.walkout);
+  delete data.showtime;
+  mode = 2;
+  beginShow(demo);
+  assert(!demo.walkout);
+  mode = previousMode;
+  demo.phase = "live";
+  demo.a.x = -0.48;
+  demo.b.x = 0.48;
+  console.log(
+    "V8 • Entrées, pause, face-à-face, saut et entraînement vérifiés.",
+  );
   markHit(demo.a, "bodyDamage", 60);
   arena.draw();
   assert(buffer.some((v, i) => v !== before[i]));
