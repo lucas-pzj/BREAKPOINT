@@ -863,7 +863,7 @@ dialog::backdrop {
 #match {
   position: fixed;
   inset: 0;
-  touch-action: none;
+  touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
   isolation: isolate;
@@ -1226,9 +1226,6 @@ kbd {
   }
   .record {
     font-size: 1.55rem;
-  }
-  .form select {
-    font-size: 14px;
   }
 }
 h1 span,
@@ -2299,4 +2296,49 @@ dialog details .between {
   #bpPreview {
     height: 270px;
   }
+}
+
+/* Mobile • allow pinch and scroll without waiting for a second tap. */
+html,
+body,
+#menu,
+dialog,
+dialog::backdrop,
+#hud,
+#view,
+#view canvas,
+a,
+summary,
+label,
+input,
+select {
+  touch-action: manipulation;
+}
+.control,
+.control .key *,
+#stick * {
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+}
+.control .key * {
+  pointer-events: none;
+}
+@media (any-pointer: coarse) {
+  input:not([type="range"]),
+  select,
+  .form select {
+    font-size: max(16px, 1rem);
+  }
+  .control .key,
+  .pause button {
+    min-height: 44px;
+  }
+  .pause button {
+    min-width: 44px;
+  }
+}
+html.zoomed #match .control,
+html.zoomed #match .control * {
+  touch-action: manipulation;
 }
