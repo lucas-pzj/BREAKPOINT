@@ -86,3 +86,60 @@ for (const [k, zone] of [
 console.log(
   "V5 · Réactions par zone et garde, ralenti interactif, reprise du sparring et intégrité de la sauvegarde validés.",
 );
+
+// V9. Strike timing, direction, floor clearance and reproducible knockouts.
+{
+  const f = duel();
+  go("i", f.a);
+  const m = f.a.action;
+  m.t = 0.52 * m.h;
+  assert(strikeMotion(m).rotate > strikeMotion(m).drive);
+  assert(pose(f, f.a).legs[1].foot.y > 0.2);
+}
+for (const side of [-1, 1])
+  for (const k of ["j", "k", "o", "i", "l"])
+    for (const wall of [true, false]) {
+      mode = 0;
+      const f = duel(),
+        p = side === 1 ? f.a : f.b,
+        q = side === 1 ? f.b : f.a;
+      if (wall) {
+        q.x = side * matLimit;
+        p.x = q.x - side * 0.96;
+      }
+      q.hp = 0.1;
+      assert(go(k, p));
+      p.action.t = p.action.h;
+      hit(p, q, p.action);
+      assert.equal(f.phase, "out");
+      assert.equal(q.landing.wall, wall);
+      assert.equal(
+        q.landing.zone,
+        k === "o" ? "body" : k === "l" ? "leg" : "head",
+      );
+      if (k !== "j") assert(q.impact.lateral > 0);
+      let lastHead = pose(f, q).head;
+      for (let j = 0; j < 110; j++) {
+        tick(f, 0.01);
+        const P = pose(f, q);
+        assert(lastHead.distanceTo(P.head) < 0.14);
+        lastHead = P.head;
+        assert(fenceGap(q) > -1e-6);
+        for (const v of [
+          P.head,
+          P.hip,
+          P.chest,
+          ...P.legs.flatMap((l) => [l.knee, l.foot]),
+          ...P.arms.flatMap((l) => [l.elbow, l.hand]),
+        ]) {
+          assert(v.y > 0.05 && Number.isFinite(v.x + v.z));
+        }
+        const replay = pose({ ...f, phase: "replay", visualPhase: "out" }, q);
+        assert.deepEqual(P, replay);
+      }
+      assert(wall ? lastHead.y > 0.66 : lastHead.y < 0.2);
+    }
+mode = 2;
+console.log(
+  "V9 · 20 KO debout, recul, appuis et trajectoires du ralenti vérifiés.",
+);

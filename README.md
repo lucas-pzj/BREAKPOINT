@@ -4,6 +4,12 @@
 
 <img src="dist/assets/cover.webp" width="300" alt="Jaquette de BREAKPOINT">
 
+## Version 9 · Frappes et KO
+
+Le pied d’appui pivote avant l’extension d’un kick. Sur un crochet, la main libre protège la tempe. Le recul dépend du coup et de son angle, avec un appui de rattrapage. Une garde réussie amortit le choc.
+
+Les KO debout utilisent des animations articulées selon la zone touchée et la proximité de la cage. Le ralenti reprend le mouvement enregistré et indique la zone du KO ou la chute contre la cage. Les dégâts de base et les coûts en endurance restent identiques.
+
 ## Version 8 · Soir de combat
 
 Chaque duel en combat rapide, tournoi ou carrière commence par deux entrées en 3D, puis un face-à-face qui compare les cinq aptitudes. Les combattants ont de nouveaux détails sur le visage, le buste, les gants et le short. Le chrono et le ralenti démarrent après la présentation.
