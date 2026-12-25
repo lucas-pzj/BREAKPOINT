@@ -1,0 +1,848 @@
+"use strict";
+
+// V7 keeps the original save key and contracted opponent, even mid-camp.
+const camps = [
+  ["Club du Rhône", "Romans-sur-Isère", "Yanis Armand", -1, 0],
+  ["Rive Gauche", "Lyon", "Nadia Vernet", 0, 300],
+  ["Siam South", "Bangkok", "Lek Sawan", 1, 400],
+  ["Black Ridge", "Tbilissi", "Irakli Lomi", 2, 400],
+  ["Maré Alta", "Rio de Janeiro", "Lia Reis", 3, 500],
+  ["Altitude 2100", "Font-Romeu", "Noé Faure", 4, 600],
+];
+const partners = [
+  ["Premier Round", 0, 90, "par combat", "présence"],
+  ["Atlas Fightwear", 500, 300, "par victoire", "victoire"],
+  ["Foudre Studio", 1500, 850, "par victoire avant la limite", "finish"],
+];
+const euros = (n) => n.toLocaleString("fr-FR") + " €";
+function circuit(c) {
+  if (c.life) return c.life;
+  const ratings = {};
+  let offset = 0;
+  names.forEach((_, i) => {
+    if (i >= 12 === c.f.i >= 12 && i !== c.f.i)
+      ratings[i] = 1020 + offset++ * 26;
+  });
+  ratings[c.f.i] = 1000 + c.w * 32 - c.l * 14;
+  const l = (c.life = {
+    ratings,
+    fans: 100 + c.w * 150 + c.l * 35,
+    gym: 0,
+    sponsor: null,
+    records: {},
+    feed: [],
+    ledger: [],
+    previous: [],
+    posted: false,
+  });
+  if (c.cash) l.ledger.push(["Solde initial", c.cash]);
+  bulletin(
+    c,
+    "Le coin",
+    c.w + c.l
+      ? "Ton équipe a repris ton dossier. Tes résultats et tes ceintures sont conservés."
+      : "Bienvenue au Club du Rhône. Choisis ton premier contrat et prépare ton entrée dans la cage.",
+  );
+  return l;
+}
+function bulletin(c, author, message) {
+  const l = c.life;
+  l.feed.unshift([author, message, c.w + c.l]);
+  l.feed.length = Math.min(24, l.feed.length);
+}
+function transfer(c, label, amount) {
+  const l = circuit(c);
+  if (!Number.isSafeInteger(amount) || amount + c.cash < 0) return false;
+  c.cash += amount;
+  if (amount) l.ledger.unshift([label, amount]);
+  l.ledger.length = Math.min(30, l.ledger.length);
+  return true;
+}
+function orderOf(c) {
+  const r = circuit(c).ratings;
+  return Object.keys(r)
+    .map(Number)
+    .sort((a, b) => r[b] - r[a] || a - b);
+}
+function place(c, i = c.f.i) {
+  return orderOf(c).indexOf(i) + 1;
+}
+function pairing(c, a, b, win, k) {
+  const r = c.life.ratings;
+  const delta = Math.round(
+    k * (Number(win) - 1 / (1 + 10 ** ((r[b] - r[a]) / 400))),
+  );
+  r[a] += delta;
+  r[b] -= delta;
+}
+function fightTerms(base, term) {
+  return (
+    [
+      { label: "Équilibré", win: base, loss: base / 4 },
+      {
+        label: "Garantie",
+        win: Math.round(base * 0.8),
+        loss: Math.round(base * 0.6),
+      },
+      { label: "Tout pour la gagne", win: Math.round(base * 1.4), loss: 0 },
+    ][term] || { label: "Équilibré", win: base, loss: base / 4 }
+  );
+}
+function offerFoe(c, i, target) {
+  const o = orgs[i],
+    title = (c.won[i] || 0) >= 2;
+  const pool = orderOf(c)
+    .filter((id) => id !== c.f.i)
+    .reverse();
+  const zone = Math.floor(((o.t - 1) * (pool.length - 1)) / 4);
+  const index = Math.min(
+    pool.length - 1,
+    zone + ((i + c.w + c.l) % Math.min(3, pool.length)),
+  );
+  const id =
+    pool.includes(target) && c.life.records[target]
+      ? target
+      : pool[title ? pool.length - 1 : index];
+  return fighter(id, undefined, 46 + o.t * 7 + (title ? 6 : 0));
+}
+function negotiate(i, target) {
+  const c = data.career,
+    o = orgs[i];
+  if (!o || o.h || o.t > tier()) return;
+  const foe = offerFoe(c, i, target),
+    base = prize(o);
+  const same = c.contract?.o === i && c.contract.foe.i === foe.i;
+  if (c.contract?.press)
+    return pop(
+      "Affiche confirmée",
+      "<p>Tu as déjà donné ta conférence. Termine ce combat avant de changer de contrat.</p>" +
+        act("Voir le combat", "career()"),
+    );
+  pop(
+    "Négocier le contrat",
+    '<em class="meta">' +
+      esc(o.n) +
+      " · " +
+      esc(o.v) +
+      '</em><div class="row">' +
+      pic(foe.i, 62) +
+      "<div><h3>" +
+      esc(foe.n) +
+      "</h3><small>N° " +
+      place(c, foe.i) +
+      " · " +
+      styles[foe.style] +
+      ((c.won[i] || 0) >= 2 ? " · Titre en jeu" : " · 3 rounds") +
+      "</small></div></div><p>" +
+      objective(foe).title +
+      " pour gagner " +
+      euros(base / 4) +
+      " de plus, même en cas de défaite.</p>" +
+      [0, 1, 2]
+        .map((j) => {
+          const t = fightTerms(base, j);
+          return btn(
+            "<b>" +
+              t.label +
+              "</b><small>Victoire " +
+              euros(t.win) +
+              " · Défaite " +
+              euros(t.loss) +
+              "</small>",
+            "contract(" + i + "," + j + "," + foe.i + ")",
+            "panel col bpOption" +
+              (same && (c.contract.term || 0) === j ? " chosen" : ""),
+          );
+        })
+        .join("") +
+      "<small>" +
+      (c.contract
+        ? "Le choix remplace ton contrat actuel."
+        : "Choisis une formule pour signer le combat.") +
+      "</small>",
+  );
+}
+function contract(i, term = 0, target) {
+  const c = data.career,
+    o = orgs[i];
+  if (!o || o.h || o.t > tier() || c.contract?.press) return;
+  oid = i;
+  c.contract = {
+    o: i,
+    foe: offerFoe(c, i, target),
+    title: (c.won[i] || 0) >= 2,
+    prize: prize(o),
+    term,
+  };
+  save();
+  career();
+}
+function mediaDay() {
+  const q = data.career.contract;
+  if (!q || q.press) return;
+  pop(
+    "Conférence de presse",
+    '<em class="meta">' +
+      esc(orgs[q.o].n) +
+      "</em><h3>« Comment tu comptes battre " +
+      esc(q.foe.n) +
+      " ? »</h3>" +
+      [
+        ["Je respecte son niveau.", "+60 fans, quel que soit le résultat."],
+        [
+          "Je vais finir avant la limite.",
+          "+200 fans et " +
+            euros(q.prize / 2) +
+            " si tu tiens parole. Sinon, −50 fans.",
+        ],
+        [
+          "On va voir qui tient la pression.",
+          "+90 fans et rivalité renforcée. Ton adversaire gagne 3 points en cardio.",
+        ],
+      ]
+        .map(([title, hint], j) =>
+          btn(
+            "<b>" + title + "</b><small>" + hint + "</small>",
+            "answerPress(" + (j + 1) + ")",
+            "panel col bpOption",
+          ),
+        )
+        .join("") +
+      "<small>Ta réponse confirme définitivement l’affiche.</small>",
+  );
+}
+function rivalry(c, id) {
+  return (c.life.records[id] ??= { wins: 0, losses: 0, heat: 0 });
+}
+function answerPress(j) {
+  const c = data.career,
+    q = c.contract,
+    l = circuit(c);
+  if (!q || q.press || ![1, 2, 3].includes(j)) return;
+  q.press = j;
+  l.fans += [0, 60, 0, 90][j];
+  if (j === 3) {
+    const r = rivalry(c, q.foe.i);
+    r.heat = Math.min(100, r.heat + 35);
+    q.foe.s[4] = Math.min(99, q.foe.s[4] + 3);
+  }
+  bulletin(
+    c,
+    q.foe.n,
+    [
+      "",
+      "Respect. Que le meilleur gagne.",
+      "Tu veux me finir ? On en reparle au dernier gong.",
+      "Garde cette énergie pour la cage.",
+    ][j],
+  );
+  save();
+  career();
+}
+function settleFight(c, q, win, method, bonus) {
+  const l = circuit(c),
+    id = q.foe.i,
+    r = rivalry(c, id);
+  const finishEarly = win && method !== "Décision";
+  const terms = fightTerms(q.prize, q.term || 0);
+  const cash = c.cash,
+    audience = l.fans;
+  transfer(
+    c,
+    orgs[q.o].n + (win ? " · Victoire" : " · Défaite"),
+    win ? terms.win : terms.loss,
+  );
+  transfer(c, "Objectif technique", bonus);
+  if (q.press === 2) {
+    l.fans = Math.max(0, l.fans + (finishEarly ? 200 : -50));
+    if (finishEarly) transfer(c, "Promesse tenue", q.prize / 2);
+  }
+  const deal = l.sponsor;
+  if (deal) {
+    const [name, , fee, , goal] = partners[deal.id];
+    const ok = goal === "présence" || (goal === "victoire" ? win : finishEarly);
+    if (ok) transfer(c, name, fee);
+    if (--deal.left === 0) {
+      bulletin(c, name, "Contrat terminé. Tu peux choisir un nouveau sponsor.");
+      l.sponsor = null;
+    }
+  }
+  r.org = q.o;
+  const heat = r.heat;
+  l.fans +=
+    (win ? 125 : 30) +
+    (finishEarly ? 60 : 0) +
+    (q.title && win ? 250 : 0) +
+    heat;
+  r[win ? "wins" : "losses"]++;
+  r.heat = Math.min(100, heat + 20 + (win ? 0 : 10));
+  l.previous = orderOf(c);
+  pairing(c, c.f.i, id, win, 64);
+  const others = l.previous.filter((i) => i !== id && i !== c.f.i);
+  const shift = (c.w + c.l) % others.length;
+  const field = others.slice(shift).concat(others.slice(0, shift));
+  for (let n = 1; n < field.length; n += 2) {
+    const a = field[n - 1],
+      b = field[n],
+      first =
+        Math.random() < 1 / (1 + 10 ** ((l.ratings[b] - l.ratings[a]) / 400));
+    pairing(c, a, b, first, 36);
+    if (n === 1)
+      bulletin(
+        c,
+        "Tour du monde",
+        names[first ? a : b] +
+          " bat " +
+          names[first ? b : a] +
+          " dans ta catégorie.",
+      );
+  }
+  l.posted = false;
+  bulletin(
+    c,
+    q.foe.n,
+    win
+      ? "Cette fois, tu m’as eu. On remet ça ?"
+      : "Le résultat parle pour moi. À toi de réclamer la revanche.",
+  );
+  const gain = l.fans - audience;
+  return { pay: c.cash - cash, gain, position: place(c) };
+}
+function coaching(c, i) {
+  return camps[circuit(c).gym][3] === i ? 4 : 2;
+}
+function desk(title, html) {
+  show(title, html, 0, "career()");
+}
+function gymDesk() {
+  const c = data.career,
+    l = circuit(c);
+  desk(
+    "Mon équipe",
+    "<p>Solde · " +
+      euros(c.cash) +
+      '. Un seul coach actif. Les séances classiques donnent +2. La spécialité du coach donne +4, dans la limite de 99.</p><div class="grid catalog">' +
+      camps
+        .map(([name, city, coach, skill, cost], i) =>
+          btn(
+            '<em class="meta">' +
+              city +
+              "</em><h3>" +
+              name +
+              "</h3><b>" +
+              coach +
+              "</b><p>" +
+              (skill < 0
+                ? "Entraînement général"
+                : stats[skill] + " +4 par séance") +
+              "</p><em>" +
+              (i === l.gym ? "Équipe actuelle" : "Rejoindre · " + euros(cost)) +
+              "</em>",
+            "joinGym(" + i + ")",
+            "panel col" + (i === l.gym ? " chosen" : ""),
+            cost > c.cash ? "disabled" : "",
+          ),
+        )
+        .join("") +
+      "</div><small>Tu paies les frais d’inscription à chaque changement de salle. Le Club du Rhône reste gratuit.</small>",
+  );
+}
+function joinGym(i) {
+  const c = data.career,
+    l = circuit(c),
+    g = camps[i];
+  if (!g || i === l.gym || !transfer(c, "Inscription · " + g[0], -g[4])) return;
+  l.gym = i;
+  bulletin(
+    c,
+    g[2],
+    "Bienvenue chez " + g[0] + ". Prêt pour ta première séance ?",
+  );
+  save();
+  career();
+}
+function financeDesk() {
+  const c = data.career,
+    l = circuit(c);
+  desk(
+    "Finances",
+    '<div class="between wrap"><h3>' +
+      euros(c.cash) +
+      '</h3><em class="meta">' +
+      l.fans +
+      ' fans</em></div><h3>Sponsors · 3 combats</h3><div class="grid catalog">' +
+      partners
+        .map(([name, need, fee, hint], i) => {
+          const active = l.sponsor?.id === i;
+          return btn(
+            "<h3>" +
+              name +
+              "</h3><p>" +
+              euros(fee) +
+              " " +
+              hint +
+              "</p><em>" +
+              (active
+                ? l.sponsor.left + " combat(s) restant(s)"
+                : l.fans < need
+                  ? need + " fans requis"
+                  : l.sponsor
+                    ? "Sous contrat"
+                    : "Signer pour 3 combats") +
+              "</em>",
+            "signSponsor(" + i + ")",
+            "panel col" + (active ? " chosen" : ""),
+            !active && (l.sponsor || l.fans < need) ? "disabled" : "",
+          );
+        })
+        .join("") +
+      '</div><h3>Dernières opérations</h3><div class="panel">' +
+      (l.ledger
+        .map(
+          ([label, amount]) =>
+            '<div class="entry between"><span>' +
+            esc(label) +
+            '</span><b class="' +
+            (amount > 0 ? "on" : "") +
+            '">' +
+            (amount > 0 ? "+" : "") +
+            euros(amount) +
+            "</b></div>",
+        )
+        .join("") || "<p>Ton premier revenu apparaîtra ici.</p>") +
+      "</div>",
+  );
+}
+function signSponsor(i) {
+  const c = data.career,
+    l = circuit(c);
+  if (!partners[i] || l.sponsor || l.fans < partners[i][1]) return;
+  l.sponsor = { id: i, left: 3 };
+  bulletin(
+    c,
+    partners[i][0],
+    "On t’accompagne pour les trois prochains combats.",
+  );
+  save();
+  financeDesk();
+}
+function rankingDesk() {
+  const c = data.career,
+    l = circuit(c);
+  desk(
+    "Classement mondial",
+    "<p>" +
+      cats[c.weight] +
+      ' · Simulation de ta division. Les points évoluent selon la différence de niveau. Les autres combattants disputent aussi leurs propres rencontres.</p><div class="panel bpRanks">' +
+      orderOf(c)
+        .map((id, j) => {
+          const mine = id === c.f.i,
+            delta = l.previous.length ? l.previous.indexOf(id) - j : 0;
+          return (
+            '<div class="entry row ' +
+            (mine ? "bpMine" : "") +
+            '"><h3>' +
+            (j + 1) +
+            "</h3>" +
+            pic(id, 45) +
+            '<b class="grow">' +
+            esc(mine ? c.f.n : names[id]) +
+            (mine ? " · Toi" : "") +
+            "</b><small>" +
+            (delta > 0 ? "↑ " + delta : delta < 0 ? "↓ " + -delta : "–") +
+            "</small><b>" +
+            l.ratings[id] +
+            " pts</b></div>"
+          );
+        })
+        .join("") +
+      "</div>",
+  );
+}
+function socialDesk() {
+  const c = data.career,
+    l = circuit(c);
+  const ids = Object.keys(l.records)
+    .map(Number)
+    .sort((a, b) => l.records[b].heat - l.records[a].heat);
+  desk(
+    "Réseau",
+    '<div class="between wrap"><h3>' +
+      l.fans.toLocaleString("fr") +
+      " fans</h3>" +
+      (l.posted
+        ? "<small>Nouvelle publication après ton combat</small>"
+        : btn(
+            "Publier mon entraînement · +35 fans",
+            "shareCamp()",
+            "meta on",
+          )) +
+      '</div><div class="grid stack"><section class="col"><h3>Rivalités</h3>' +
+      (ids
+        .map((id) => {
+          const r = l.records[id];
+          return (
+            '<div class="panel col"><div class="row">' +
+            pic(id, 58) +
+            "<div><h3>" +
+            esc(names[id]) +
+            "</h3><small>" +
+            r.wins +
+            " V · " +
+            r.losses +
+            " D · Tension " +
+            r.heat +
+            "/100</small></div></div>" +
+            bar(r.heat) +
+            (c.contract
+              ? "<small>Termine ton contrat pour proposer une revanche.</small>"
+              : btn(
+                  "Proposer une revanche · " + esc(orgs[r.org ?? c.last].n),
+                  "negotiate(" + (r.org ?? c.last) + "," + id + ")",
+                  "meta on",
+                )) +
+            "</div>"
+          );
+        })
+        .join("") ||
+        "<p>Après ton premier combat, tu pourras défier à nouveau ton adversaire. Chaque point de tension ajoute un fan à votre prochaine rencontre.</p>") +
+      '</section><section class="panel"><h3>Fil d’actualité</h3>' +
+      l.feed
+        .map(
+          ([who, msg, n]) =>
+            '<article class="entry"><em class="meta">' +
+            esc(who) +
+            "</em><p>" +
+            esc(msg) +
+            "</p><small>Combat n° " +
+            (n + 1) +
+            "</small></article>",
+        )
+        .join("") +
+      "</section></div>",
+  );
+}
+function shareCamp() {
+  const c = data.career,
+    l = circuit(c);
+  if (l.posted) return;
+  l.posted = true;
+  l.fans += 35;
+  bulletin(
+    c,
+    c.f.n,
+    "Séance chez " + camps[l.gym][0] + ". On se retrouve dans la cage !",
+  );
+  save();
+  socialDesk();
+}
+function career() {
+  const c = data.career;
+  if (!c) return create();
+  mode = 3;
+  weight = c.weight;
+  const l = circuit(c),
+    t = tier(),
+    q = c.contract,
+    team = camps[l.gym],
+    deal = l.sponsor;
+  const hero =
+    '<div class="bpHero"><div class="bpIdentity">' +
+    pic(c.f.i, 108) +
+    '<div><em class="meta">' +
+    flag(c.f.c) +
+    " " +
+    cats[weight] +
+    " · " +
+    styles[c.f.style] +
+    "</em><h2>" +
+    esc(c.f.n) +
+    "</h2><b>" +
+    c.w +
+    " V &nbsp; " +
+    c.l +
+    " D &nbsp; / &nbsp; " +
+    c.belts.length +
+    ' titre(s)</b></div></div><div class="bpProgress"><div class="between"><b class="meta">Circuit ' +
+    rank[t - 1] +
+    "</b><strong>" +
+    euros(c.cash) +
+    "</strong></div>" +
+    bar(
+      t === 5
+        ? 100
+        : (100 * (c.w - threshold[t - 1])) / (threshold[t] - threshold[t - 1]),
+    ) +
+    "<small>" +
+    (t === 5
+      ? "Tous les circuits sont ouverts."
+      : threshold[t] - c.w + " victoire(s) avant le circuit " + rank[t]) +
+    "</small></div></div>";
+  const links = [
+    ["Classement", "N° " + place(c), "rankingDesk()", "cup"],
+    ["Réseau", l.fans.toLocaleString("fr") + " fans", "socialDesk()", "feed"],
+    [
+      "Finances",
+      deal ? partners[deal.id][0] : "Sponsors",
+      "financeDesk()",
+      "wallet",
+    ],
+    ["Équipe", team[0], "gymDesk()", "gym"],
+    ["Vestiaire", "Apparence", "studio()", "person"],
+  ]
+    .map(([label, txt, fn, ic]) =>
+      btn(
+        ico(ic) +
+          "<div><small>" +
+          label +
+          "</small><b>" +
+          esc(txt) +
+          "</b></div>",
+        fn,
+        "bpTab",
+      ),
+    )
+    .join("");
+  let events;
+  if (q) {
+    const terms = fightTerms(q.prize, q.term || 0);
+    events =
+      '<div class="panel bpFight"><div class="row">' +
+      pic(q.foe.i, 82) +
+      '<div class="grow"><em class="meta">' +
+      esc(orgs[q.o].n) +
+      " · " +
+      esc(orgs[q.o].v) +
+      "</em><h3>" +
+      esc(q.foe.n) +
+      "</h3><small>" +
+      styles[q.foe.style] +
+      " · " +
+      (q.title ? "Ceinture · 5 rounds" : "3 rounds") +
+      " · N° " +
+      place(c, q.foe.i) +
+      "</small></div></div><div><b>" +
+      terms.label +
+      "</b><p>Victoire " +
+      euros(terms.win) +
+      " · Défaite " +
+      euros(terms.loss) +
+      "</p><em>" +
+      objective(q.foe).title +
+      " · +" +
+      euros(q.prize / 4) +
+      '</em></div><div class="col">' +
+      act("Combattre", "launch()") +
+      (q.press
+        ? "<small>" +
+          [
+            "",
+            "Respect · +60 fans",
+            "Promesse · Finir avant la limite",
+            "Provocation · Cardio adverse +3",
+          ][q.press] +
+          "</small>"
+        : btn("Conférence de presse", "mediaDay()", "meta on")) +
+      "</div></div>";
+  } else {
+    events =
+      '<div class="grid catalog">' +
+      offers()
+        .map((o) => {
+          const foe = offerFoe(c, o.id);
+          return btn(
+            '<em class="meta">' +
+              esc(o.v) +
+              " · " +
+              rank[o.t - 1] +
+              "</em><h3>" +
+              esc(o.n) +
+              '</h3><div class="row">' +
+              pic(foe.i, 44) +
+              "<div><b>" +
+              esc(foe.n) +
+              "</b><p>" +
+              ((c.won[o.id] || 0) >= 2 ? "Ceinture" : "3 rounds") +
+              " · " +
+              euros(prize(o)) +
+              '</p></div></div><em class="meta">Négocier &nbsp; →</em>',
+            "negotiate(" + o.id + ")",
+            "panel col bpOffer",
+          );
+        })
+        .join("") +
+      "</div>";
+  }
+  show(
+    "Road to Glory",
+    hero +
+      '<div class="bpTabs">' +
+      links +
+      '</div><div class="between wrap"><h3>' +
+      (q ? "Prochain combat" : "Offres de combat") +
+      "</h3>" +
+      (!q?.press
+        ? btn(
+            q ? "Changer de contrat" : "Tous les contrats",
+            "directory(2)",
+            "meta on",
+          )
+        : "") +
+      "</div>" +
+      events +
+      '<div class="between wrap"><h3>Camp d’entraînement</h3><small>' +
+      c.camp +
+      ' séance(s) gratuite(s) · Puis 1 000 € par séance</small></div><div class="bpStats">' +
+      stats
+        .map((s, i) =>
+          btn(
+            "<small>" +
+              s +
+              '</small><div class="between"><h3>' +
+              c.f.s[i] +
+              "</h3><em>+" +
+              Math.min(99 - c.f.s[i], coaching(c, i)) +
+              "</em></div>" +
+              bar(c.f.s[i]),
+            "train(" + i + ")",
+            "panel",
+            (!c.camp && c.cash < 1000) || c.f.s[i] >= 99 ? "disabled" : "",
+          ),
+        )
+        .join("") +
+      "</div><p>" +
+      team[2] +
+      " · " +
+      team[0] +
+      (team[3] >= 0 ? " · Spécialité " + stats[team[3]] : "") +
+      "</p>" +
+      campReport(c) +
+      '<div class="between wrap"><small>Ceintures · ' +
+      (c.belts.map((i) => esc(orgs[i].n)).join(", ") ||
+        "Deux victoires dans la même organisation ouvrent le combat pour le titre.") +
+      "</small>" +
+      btn("Nouvelle carrière", "resetAsk()", "meta") +
+      "</div>",
+  );
+}
+
+// The dressing room uses the same skeleton, skin and kit as a fight.
+const looks = {
+  tone: [
+    "Teint",
+    ["Du portrait", "Clair", "Doré", "Cuivré", "Brun", "Ébène"],
+    [null, 0xe8a984, 0xd19361, 0xb77246, 0x84472d, 0x643423],
+  ],
+  hair: [
+    "Coiffure",
+    ["Du portrait", "Crâne rasé", "Court", "Boucles", "Chignon"],
+    [null, 0, 1, 2, 3],
+  ],
+  beard: [
+    "Barbe",
+    ["Du portrait", "Rasé", "Barbe courte"],
+    [null, false, true],
+  ],
+  build: ["Carrure", ["Athlétique", "Fine", "Puissante"], [0, -0.08, 0.08]],
+  kit: [
+    "Tenue",
+    ["Carbone", "Grenat", "Blanc cassé", "Émeraude", "Violet", "Orange"],
+    [0x191b22, 0xae1934, 0xe3e1cf, 0x147456, 0x6834ad, 0xf35415],
+  ],
+};
+let studioSession;
+function stopStudio() {
+  const s = studioSession;
+  if (!s) return;
+  s.observer?.disconnect();
+  s.arena?.dispose();
+  s.renderer?.dispose();
+  s.renderer?.forceContextLoss();
+  studioSession = null;
+}
+modal.addEventListener("close", () => {
+  if (!modal.open) stopStudio();
+});
+function studio(creating = false) {
+  stopStudio();
+  const person = creating ? draft : data.career.f;
+  const look = { ...person.look };
+  const s = (studioSession = { person, look, creating });
+  pop(
+    "Vestiaire",
+    '<div class="bpStudio"><div><div id="bpPreview"></div><label>Angle de vue<input type="range" min="-180" max="180" value="28" oninput="turnModel(+this.value)"></label></div><div class="col">' +
+      Object.entries(looks)
+        .map(([key, [label, items, values]]) =>
+          select(
+            label,
+            items,
+            Math.max(0, values.indexOf(look[key])),
+            "changeLook('" + key + "',+this.value)",
+          ),
+        )
+        .join("") +
+      "</div></div><small>Ces choix modifient ton modèle en combat. Ta fiche conserve le portrait choisi.</small>" +
+      act("Enregistrer", "keepLook()"),
+  );
+  const mount = $("#bpPreview");
+  if (!window.buildArena) {
+    mount.textContent = "Aperçu 3D indisponible";
+    return;
+  }
+  const a = combatant({ ...person, look }, 1),
+    b = combatant(fighter(1), -1);
+  a.x = 0;
+  b.x = 1.8;
+  s.frame = {
+    studio: true,
+    division: creating ? draft.weight : data.career.weight,
+    a,
+    b,
+    phase: "live",
+    elapsed: 0.21,
+    ground: 0,
+    spin: 0,
+    angle: 0.49,
+    o: { n: "BREAKPOINT" },
+  };
+  drawLook();
+  if (window.ResizeObserver) {
+    s.observer = new ResizeObserver(() => s.arena?.draw());
+    s.observer.observe(mount);
+  }
+}
+function turnModel(angle) {
+  const s = studioSession;
+  if (!s?.frame) return;
+  s.frame.angle = (angle * Math.PI) / 180;
+  s.arena?.draw();
+}
+function drawLook() {
+  const s = studioSession;
+  if (!s?.frame) return;
+  const mount = $("#bpPreview");
+  s.arena?.dispose();
+  s.arena = null;
+  try {
+    s.renderer ??= makeRenderer(s.frame);
+    s.arena = buildArena(s.frame, mount, s.renderer);
+    s.arena.draw();
+  } catch (error) {
+    s.arena?.dispose();
+    s.arena = null;
+    mount.textContent =
+      "Aperçu 3D indisponible. Tu peux enregistrer tes choix.";
+    console.warn(error);
+  }
+}
+function changeLook(key, index) {
+  studioSession.look[key] = looks[key][2][index];
+  drawLook();
+}
+function keepLook() {
+  const s = studioSession;
+  s.person.look = s.look;
+  if (!s.creating) save();
+  stopStudio();
+  modal.close();
+}

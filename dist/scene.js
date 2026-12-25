@@ -573,12 +573,13 @@ const skinColors = [
   0xdd9c76, 0xb77246, 0xd39571, 0xbb744b, 0x643423, 0xdc9871, 0x84472d,
   0xe3ab7e, 0xe8a984,
 ];
-function buildArena(f) {
+function buildArena(f, mount = view, sharedRenderer = null) {
+  const preview = !!f.studio;
   const T = THREE,
-    renderer = makeRenderer(),
+    renderer = sharedRenderer || makeRenderer(f),
     scene = new T.Scene(),
     camera = new T.PerspectiveCamera(33, 1, 0.05, 60);
-  view.replaceChildren(renderer.domElement);
+  mount.replaceChildren(renderer.domElement);
   const vec = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z),
     Y = vec(0, 1, 0),
     axis = vec(),
@@ -653,8 +654,10 @@ function buildArena(f) {
     return t;
   }
   const ink = mat(0x141519),
-    white = basic(0xe4e5e6),
-    ground = tex(1536, 1536, (g, w, h) => {
+    white = basic(0xe4e5e6);
+  const walls = [];
+  if (!preview) {
+    const ground = tex(1536, 1536, (g, w, h) => {
       let r = g.createRadialGradient(768, 768, 150, 768, 768, 840);
       r.addColorStop(0, "#e1e3e4");
       r.addColorStop(1, "#737983");
@@ -692,58 +695,58 @@ function buildArena(f) {
         g.fillRect(-170, 530, 340, 9);
       }
     });
-  const floor = mesh(
-    scene,
-    new T.CircleGeometry(4.4, 8, Math.PI / 8),
-    basic(0xffffff, { map: ground }),
-  );
-  floor.rotation.x = -Math.PI / 2;
-  const fence = tex(64, 64, (g) => {
-    g.strokeStyle = "#15171c";
-    g.lineWidth = 5;
-    g.beginPath();
-    g.moveTo(0, 0);
-    g.lineTo(64, 64);
-    g.moveTo(0, 64);
-    g.lineTo(64, 0);
-    g.stroke();
-  });
-  fence.wrapS = fence.wrapT = T.RepeatWrapping;
-  fence.repeat.set(28, 16);
-  const net = basic(0xffffff, {
-      map: fence,
-      transparent: true,
-      opacity: 0.66,
-      side: T.DoubleSide,
-      depthWrite: false,
-    }),
-    postMat = basic(0xffffff, {
-      map: tex(1024, 64, (g) => {
-        g.fillStyle = "#121318";
-        g.fillRect(0, 0, 1024, 64);
-        g.fillStyle = "#efefef";
-        g.font = "42px BC";
-        g.textAlign = "center";
-        g.fillText(f.o.n.toUpperCase(), 512, 47, 780);
-        g.fillStyle = "#cdff00";
-        g.fillText("///", 68, 46);
-        g.fillText("///", 956, 46);
-      }),
+    const floor = mesh(
+      scene,
+      new T.CircleGeometry(4.4, 8, Math.PI / 8),
+      basic(0xffffff, { map: ground }),
+    );
+    floor.rotation.x = -Math.PI / 2;
+    const fence = tex(64, 64, (g) => {
+      g.strokeStyle = "#15171c";
+      g.lineWidth = 5;
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.lineTo(64, 64);
+      g.moveTo(0, 64);
+      g.lineTo(64, 0);
+      g.stroke();
     });
-  const walls = [];
-  for (let i = 0; i < 8; i++) {
-    let a = (Math.PI * i) / 4,
-      w = group(scene);
-    walls.push(w);
-    w.rotation.y = a;
-    w.position.set(-Math.sin(a) * 4.06, 0, -Math.cos(a) * 4.06);
-    mesh(w, planeGeo, net, 0, 1, 0, 3.38, 1.93);
-    box(w, ink, 0, 1.97, 0, 3.42, 0.106, 0.114);
-    mesh(w, planeGeo, postMat, 0, 1.971, 0.059, 3.38, 0.107);
-    box(w, ink, 0, 0.07, 0, 3.42, 0.14, 0.12);
-    box(w, ink, 1.678, 1, 0, 0.18, 2.05, 0.17);
-    let post = mesh(w, planeGeo, postMat, 1.675, 1, 0.09, 1.9, 0.15);
-    post.rotation.z = 1.57;
+    fence.wrapS = fence.wrapT = T.RepeatWrapping;
+    fence.repeat.set(28, 16);
+    const net = basic(0xffffff, {
+        map: fence,
+        transparent: true,
+        opacity: 0.66,
+        side: T.DoubleSide,
+        depthWrite: false,
+      }),
+      postMat = basic(0xffffff, {
+        map: tex(1024, 64, (g) => {
+          g.fillStyle = "#121318";
+          g.fillRect(0, 0, 1024, 64);
+          g.fillStyle = "#efefef";
+          g.font = "42px BC";
+          g.textAlign = "center";
+          g.fillText(f.o.n.toUpperCase(), 512, 47, 780);
+          g.fillStyle = "#cdff00";
+          g.fillText("///", 68, 46);
+          g.fillText("///", 956, 46);
+        }),
+      });
+    for (let i = 0; i < 8; i++) {
+      let a = (Math.PI * i) / 4,
+        w = group(scene);
+      walls.push(w);
+      w.rotation.y = a;
+      w.position.set(-Math.sin(a) * 4.06, 0, -Math.cos(a) * 4.06);
+      mesh(w, planeGeo, net, 0, 1, 0, 3.38, 1.93);
+      box(w, ink, 0, 1.97, 0, 3.42, 0.106, 0.114);
+      mesh(w, planeGeo, postMat, 0, 1.971, 0.059, 3.38, 0.107);
+      box(w, ink, 0, 0.07, 0, 3.42, 0.14, 0.12);
+      box(w, ink, 1.678, 1, 0, 0.18, 2.05, 0.17);
+      let post = mesh(w, planeGeo, postMat, 1.675, 1, 0.09, 1.9, 0.15);
+      post.rotation.z = 1.57;
+    }
   }
   const shade = tex(128, 128, (g) => {
     let grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
@@ -971,13 +974,15 @@ function buildArena(f) {
   function model(p) {
     let id = p.p.i,
       female = id >= 12,
-      skin = mat(skinColors[id], 0x38302c, 27),
+      look = p.p.look || {},
+      tone = look.tone ?? skinColors[id],
+      skin = mat(tone, 0x38302c, 27),
       hair = mat(
         [3, 15].includes(id) ? 0x9b683c : id === 7 ? 0x733923 : 0x1d1513,
       ),
       dark = mat(0x251712),
       trim = mat(p.s === 1 ? 0xc2f006 : 0x0ab5ed),
-      cloth = mat(p.s === 1 ? 0x191b22 : 0x134372),
+      cloth = mat(look.kit ?? (p.s === 1 ? 0x191b22 : 0x134372)),
       glove = mat(0x101217, 0x585558, 23);
     let body = group(scene),
       head = group(scene),
@@ -987,9 +992,12 @@ function buildArena(f) {
       updates = [];
     const spray = makeSpray();
     const build = clamp(
-      0.91 + weight * 0.026 + (p.p.style === 2 ? 0.05 : 0),
-      0.9,
-      1.14,
+      0.91 +
+        (f.division ?? weight) * 0.026 +
+        (p.p.style === 2 ? 0.05 : 0) +
+        (look.build || 0),
+      0.83,
+      1.22,
     );
     // One continuous surface for the ribs, chest and abdominal wall.
     const profile = [
@@ -1119,7 +1127,7 @@ function buildArena(f) {
     );
     const swelling = ball(
       head,
-      mat(skinColors[id]),
+      mat(tone),
       0.083,
       -0.012,
       0.056 * p.s,
@@ -1127,7 +1135,7 @@ function buildArena(f) {
       0.011,
       0.022,
     );
-    const normal = new T.Color(skinColors[id]),
+    const normal = new T.Color(tone),
       purple = new T.Color(0x632837);
     updates.push((p) => {
       let t = clamp((p.headDamage - 9) / 45, 0, 1);
@@ -1140,14 +1148,14 @@ function buildArena(f) {
       swelling.material.color.copy(normal).lerp(purple, 0.83 * t);
     });
     const lip = mat(
-      new T.Color(skinColors[id]).multiply(new T.Color(0xe99592)),
+      new T.Color(tone).multiply(new T.Color(0xe99592)),
       0x211d1e,
     );
     const mouth = ball(head, dark, 0.103, -0.061, 0, 0.008, 0.005, 0.03),
       lower = ball(head, lip, 0.102, -0.068, 0, 0.008, 0.005, 0.027),
       gum = ball(head, white, 0.11, -0.061, 0, 0.002, 0.0025, 0.022);
     mouth.name = "mouth";
-    const beard = [0, 1, 3, 4, 7, 11].includes(id);
+    const beard = look.beard ?? [0, 1, 3, 4, 7, 11].includes(id);
     const chin = beard
       ? part(head, hair, [
           [-0.134, 0.038, 0.036, 0.05],
@@ -1225,8 +1233,9 @@ function buildArena(f) {
           0.022,
         ).rotation.x = 0.19 * r;
     }
-    if (![5, 9, 11].includes(id)) {
-      const curly = [0, 2, 4, 7, 8, 10].includes(id);
+    if (look.hair != null ? look.hair !== 0 : ![5, 9, 11].includes(id)) {
+      const curly =
+        look.hair != null ? look.hair === 2 : [0, 2, 4, 7, 8, 10].includes(id);
       const cap = mesh(
         head,
         path(
@@ -1274,7 +1283,8 @@ function buildArena(f) {
             0.027,
           );
         }
-      if (female) ball(head, hair, -0.105, 0.112, 0, 0.067, 0.069, 0.069);
+      if (look.hair != null ? look.hair === 3 : female)
+        ball(head, hair, -0.105, 0.112, 0, 0.067, 0.069, 0.069);
     }
     for (let r of [1, -1]) {
       const mass = build * (female ? 0.88 : 1);
@@ -1421,7 +1431,7 @@ function buildArena(f) {
     };
   }
   scene.userData.exclude = scene.children.length;
-  let models = [model(f.a), model(f.b)],
+  let models = preview ? [model(f.a)] : [model(f.a), model(f.b)],
     width,
     height,
     zoom = 4.55,
@@ -1430,9 +1440,9 @@ function buildArena(f) {
     previousTime = -1;
   return {
     draw() {
-      if (width !== view.clientWidth || height !== view.clientHeight) {
-        width = view.clientWidth;
-        height = view.clientHeight;
+      if (width !== mount.clientWidth || height !== mount.clientHeight) {
+        width = mount.clientWidth;
+        height = mount.clientHeight;
         camera.aspect = width / height;
         camera.updateProjectionMatrix();
         renderer.setPixelRatio(
@@ -1441,6 +1451,18 @@ function buildArena(f) {
         renderer.setSize(width, height, false);
       }
       models.forEach((fn) => fn());
+      if (preview) {
+        const radius = Math.max(3.75, 1.9 / camera.aspect);
+        camera.position.set(
+          radius * Math.cos(f.angle),
+          1.25,
+          radius * Math.sin(f.angle),
+        );
+        camera.lookAt(0, 0.98, 0);
+        for (const wall of walls) wall.visible = false;
+        renderer.render(scene, camera);
+        return;
+      }
       let mid = (f.a.x + f.b.x) / 2,
         midZ = (f.a.z + f.b.z) / 2,
         d = spacing(f),
@@ -1520,8 +1542,10 @@ function buildArena(f) {
         o.material?.dispose();
       });
       textures.forEach((t) => t.dispose());
-      renderer.dispose();
-      renderer.forceContextLoss();
+      if (!sharedRenderer) {
+        renderer.dispose();
+        renderer.forceContextLoss();
+      }
     },
   };
 }
@@ -1574,10 +1598,17 @@ function flatArena(f) {
       g.scale(S, -S);
       for (let p of [f.a, f.b]) {
         let a = pose(f, p, true),
-          col = "#" + skinColors[p.p.i].toString(16).padStart(6, "0"),
+          col =
+            "#" +
+            (p.p.look?.tone ?? skinColors[p.p.i]).toString(16).padStart(6, "0"),
           t = p.s === 1 ? "#ccfc12" : "#25b7ee",
           black = "#17171a",
-          pants = p.s === 1 ? "#29292d" : "#164b82";
+          pants =
+            p.p.look?.kit != null
+              ? "#" + p.p.look.kit.toString(16).padStart(6, "0")
+              : p.s === 1
+                ? "#29292d"
+                : "#164b82";
         g.fillStyle = "#1415207a";
         g.beginPath();
         g.ellipse(a.hip.x, 0, 0.62, 0.06, 0, 0, 7);
@@ -1635,7 +1666,7 @@ function flatArena(f) {
   };
 }
 
-function makeRenderer() {
+function makeRenderer(F) {
   let canvas = document.createElement("canvas"),
     gl =
       canvas.getContext("webgl2", {
@@ -1788,93 +1819,95 @@ function makeRenderer() {
       pix.fill(0);
       dep.fill(0);
       g.clearRect(0, 0, W, H);
-      const floorView =
-        transition(F) * Number(!!F.ground) +
-        (1 - transition(F)) * Number(!!F.previous?.ground);
-      let t = H * (0.21 - 0.31 * floorView),
-        b = H * (0.598 - 0.39 * floorView),
-        step = Math.max(12, H * 0.032);
-      let floor = g.createLinearGradient(0, b, 0, H);
-      floor.addColorStop(0, "#828997");
-      floor.addColorStop(0.45, "#dadce2");
-      floor.addColorStop(1, "#515864");
-      g.fillStyle = floor;
-      g.fillRect(0, b, W, H - b);
-      g.strokeStyle = "#060811aa";
-      g.lineWidth = 1.6;
-      g.beginPath();
-      for (let x = -H; x < W + H; x += step) {
-        for (let d of [-1, 1]) {
-          g.moveTo(x, t);
-          g.lineTo(x + d * (b - t), b);
-        }
-      }
-      g.stroke();
-      g.fillStyle = "#101116";
-      g.fillRect(0, t - step * 0.8, W, step * 0.8);
-      g.fillRect(0, b - step * 0.7, W, step * 0.7);
-      g.textAlign = "center";
-      g.fillStyle = "#eee";
-      g.font = step * 0.6 + "px BC";
-      g.fillText(F.o.n.toUpperCase(), W * 0.5, t - 3, W * 0.75);
-      g.save();
-      g.translate(W * 0.5, H * (0.77 - 0.21 * floorView));
-      g.scale(1, 0.54);
-      g.rotate(-(F.cameraSpin ?? F.spin));
-      g.translate(-(F.a.x + F.b.x) * H * 0.15, -(F.a.z + F.b.z) * H * 0.15);
-      g.fillStyle = "#383d49";
-      g.font = "italic " + H * 0.098 + "px OS";
-      g.fillText("BREAKPOINT", 0, 0, W * 0.64);
-      for (let i = 0; i < 8; i++) {
-        g.rotate(Math.PI / 4);
-        g.fillStyle = i % 2 ? "#364254" : "#363b43";
-        g.fillRect(-H * 0.35, H * 0.91, H * 0.7, H * 0.01);
-      }
-      g.restore();
-      // Project the nearest wall behind a pinned fighter in software mode.
-      if (F.clinch && nearFence(F)) {
-        const sign = F.clinch;
-        const anchor = new THREE.Vector3(F.b.x, 0, F.b.z);
-        if (sign === -1) anchor.set(F.a.x, 0, F.a.z);
-        const point = (depth, y) => {
-          const x = 0.36 * sign,
-            angle = F.spin;
-          const pt = new THREE.Vector3(
-            anchor.x + x * Math.cos(angle) - depth * Math.sin(angle),
-            y,
-            anchor.z + x * Math.sin(angle) + depth * Math.cos(angle),
-          ).project(cam);
-          return [((pt.x + 1) * W) / 2, ((1 - pt.y) * H) / 2];
-        };
-        g.save();
-        const quad = (low, high, col) => {
-          g.fillStyle = col;
-          g.beginPath();
-          g.moveTo(...point(-2.1, low));
-          g.lineTo(...point(1.04, low));
-          g.lineTo(...point(1.04, high));
-          g.lineTo(...point(-2.1, high));
-          g.closePath();
-          g.fill();
-        };
-        quad(0, 1.97, "#09122472");
-        g.strokeStyle = "#070a10c4";
-        g.lineWidth = Math.max(1.1, H / 380);
+      if (!F.studio) {
+        const floorView =
+          transition(F) * Number(!!F.ground) +
+          (1 - transition(F)) * Number(!!F.previous?.ground);
+        let t = H * (0.21 - 0.31 * floorView),
+          b = H * (0.598 - 0.39 * floorView),
+          step = Math.max(12, H * 0.032);
+        let floor = g.createLinearGradient(0, b, 0, H);
+        floor.addColorStop(0, "#828997");
+        floor.addColorStop(0.45, "#dadce2");
+        floor.addColorStop(1, "#515864");
+        g.fillStyle = floor;
+        g.fillRect(0, b, W, H - b);
+        g.strokeStyle = "#060811aa";
+        g.lineWidth = 1.6;
         g.beginPath();
-        for (const slope of [-1, 1]) {
-          for (let offset = -4.1; offset < 3.1; offset += 0.12) {
-            let ya = Math.max(0, slope === 1 ? -2.1 - offset : offset - 1.04),
-              yb = Math.min(1.97, slope === 1 ? 1.04 - offset : offset + 2.1);
-            if (yb <= ya) continue;
-            g.moveTo(...point(offset + slope * ya, ya));
-            g.lineTo(...point(offset + slope * yb, yb));
+        for (let x = -H; x < W + H; x += step) {
+          for (let d of [-1, 1]) {
+            g.moveTo(x, t);
+            g.lineTo(x + d * (b - t), b);
           }
         }
         g.stroke();
-        quad(0, 0.09, "#101622");
-        quad(1.9, 1.99, "#111823");
-        quad(1.905, 1.916, sign > 0 ? "#0ab5ed" : "#c2f006");
+        g.fillStyle = "#101116";
+        g.fillRect(0, t - step * 0.8, W, step * 0.8);
+        g.fillRect(0, b - step * 0.7, W, step * 0.7);
+        g.textAlign = "center";
+        g.fillStyle = "#eee";
+        g.font = step * 0.6 + "px BC";
+        g.fillText(F.o.n.toUpperCase(), W * 0.5, t - 3, W * 0.75);
+        g.save();
+        g.translate(W * 0.5, H * (0.77 - 0.21 * floorView));
+        g.scale(1, 0.54);
+        g.rotate(-(F.cameraSpin ?? F.spin));
+        g.translate(-(F.a.x + F.b.x) * H * 0.15, -(F.a.z + F.b.z) * H * 0.15);
+        g.fillStyle = "#383d49";
+        g.font = "italic " + H * 0.098 + "px OS";
+        g.fillText("BREAKPOINT", 0, 0, W * 0.64);
+        for (let i = 0; i < 8; i++) {
+          g.rotate(Math.PI / 4);
+          g.fillStyle = i % 2 ? "#364254" : "#363b43";
+          g.fillRect(-H * 0.35, H * 0.91, H * 0.7, H * 0.01);
+        }
         g.restore();
+        // Project the nearest wall behind a pinned fighter in software mode.
+        if (F.clinch && nearFence(F)) {
+          const sign = F.clinch;
+          const anchor = new THREE.Vector3(F.b.x, 0, F.b.z);
+          if (sign === -1) anchor.set(F.a.x, 0, F.a.z);
+          const point = (depth, y) => {
+            const x = 0.36 * sign,
+              angle = F.spin;
+            const pt = new THREE.Vector3(
+              anchor.x + x * Math.cos(angle) - depth * Math.sin(angle),
+              y,
+              anchor.z + x * Math.sin(angle) + depth * Math.cos(angle),
+            ).project(cam);
+            return [((pt.x + 1) * W) / 2, ((1 - pt.y) * H) / 2];
+          };
+          g.save();
+          const quad = (low, high, col) => {
+            g.fillStyle = col;
+            g.beginPath();
+            g.moveTo(...point(-2.1, low));
+            g.lineTo(...point(1.04, low));
+            g.lineTo(...point(1.04, high));
+            g.lineTo(...point(-2.1, high));
+            g.closePath();
+            g.fill();
+          };
+          quad(0, 1.97, "#09122472");
+          g.strokeStyle = "#070a10c4";
+          g.lineWidth = Math.max(1.1, H / 380);
+          g.beginPath();
+          for (const slope of [-1, 1]) {
+            for (let offset = -4.1; offset < 3.1; offset += 0.12) {
+              let ya = Math.max(0, slope === 1 ? -2.1 - offset : offset - 1.04),
+                yb = Math.min(1.97, slope === 1 ? 1.04 - offset : offset + 2.1);
+              if (yb <= ya) continue;
+              g.moveTo(...point(offset + slope * ya, ya));
+              g.lineTo(...point(offset + slope * yb, yb));
+            }
+          }
+          g.stroke();
+          quad(0, 0.09, "#101622");
+          quad(1.9, 1.99, "#111823");
+          quad(1.905, 1.916, sign > 0 ? "#0ab5ed" : "#c2f006");
+          g.restore();
+        }
       }
       for (let i = scene.userData.exclude; i < scene.children.length; i++) {
         let o = scene.children[i];

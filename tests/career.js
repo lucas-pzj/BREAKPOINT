@@ -1,0 +1,140 @@
+{
+  const checkpoint = JSON.stringify(data);
+  for (const id of [1, 13]) {
+    create();
+    draftPick(id);
+    draft.look = {
+      tone: 0x643423,
+      kit: 0xae1934,
+      hair: 0,
+      beard: false,
+      build: -0.08,
+    };
+    debut();
+    const rookie = data.career,
+      org = offers()[0].id;
+    const foe = offerFoe(rookie, org);
+    contract(org);
+    // Restore a V6 save in the middle of camp with a signed contract.
+    delete rookie.life;
+    delete rookie.contract.term;
+    rookie.wear = { key: "bodyDamage", load: 12 };
+    const old = JSON.stringify(rookie);
+    const l = circuit(rookie);
+    const { life, ...rest } = rookie;
+    assert.equal(JSON.stringify(rest), old);
+    assert.equal(orderOf(rookie).length, id < 12 ? 12 : 4);
+    assert.equal(rookie.contract.foe.i, foe.i);
+    career();
+    financeDesk();
+    gymDesk();
+    rankingDesk();
+    socialDesk();
+    joinGym(4);
+    assert.equal(l.gym, 0);
+    signSponsor(2);
+    assert.equal(l.sponsor, null);
+    signSponsor(0);
+    assert.equal(l.sponsor.left, 3);
+    shareCamp();
+    shareCamp();
+    assert.equal(l.fans, 135);
+    const before = l.ratings[id];
+    let duelCard = init(rookie.f, rookie.contract.foe);
+    finish(false, "Décision", duelCard);
+    assert.equal(rookie.cash, 190);
+    assert(l.ratings[id] < before);
+    assert.equal(l.posted, false);
+    assert.equal(l.records[foe.i].losses, 1);
+    assert.equal(l.sponsor.left, 2);
+    negotiate(org, foe.i);
+    contract(org, 2, foe.i);
+    assert.equal(rookie.contract.foe.i, foe.i);
+    const current = rookie.contract;
+    answerPress(2);
+    answerPress(3);
+    contract(org, 1);
+    assert.equal(rookie.contract, current);
+    assert.equal(current.press, 2);
+    duelCard = init(rookie.f, current.foe);
+    finish(true, "KO", duelCard);
+    assert.equal(rookie.lastReport.pay, 560 + 200 + 90);
+    assert.equal(l.records[foe.i].wins, 1);
+    assert.equal(l.sponsor.left, 1);
+    joinGym(1);
+    const points = rookie.f.s[0];
+    train(0);
+    assert.equal(rookie.f.s[0], points + 4);
+    assert.equal(rookie.cash, 740);
+    contract(org, 1);
+    answerPress(3);
+    const stamina = rookie.contract.foe.s[4];
+    answerPress(3);
+    assert.equal(rookie.contract.foe.s[4], stamina);
+    finish(false, "KO", init(rookie.f, rookie.contract.foe));
+    assert.equal(rookie.lastReport.pay, 240 + 90);
+    assert.equal(l.sponsor, null);
+    assert.equal(
+      rookie.cash,
+      l.ledger.reduce((sum, row) => sum + row[1], 0),
+    );
+    assert.equal(rookie.cash, 1070);
+    train(2);
+    train(3);
+    train(4);
+    train(1);
+    assert.equal(rookie.cash, 70);
+    assert.equal(l.previous.length, orderOf(rookie).length);
+    assert.equal(
+      JSON.stringify(rookie),
+      JSON.stringify(JSON.parse(localStorage.getItem("cvgmma1")).career),
+    );
+    for (const o of orgs)
+      for (const j of [0, 1, 2]) {
+        const t = fightTerms(prize(o), j);
+        assert(Number.isSafeInteger(t.win) && Number.isSafeInteger(t.loss));
+      }
+  }
+  data = JSON.parse(checkpoint);
+  save();
+  console.log(
+    "V7 · Migration V6, deux divisions, promesse, contrats, sponsors, revanche, coach, classement et solde vérifiés.",
+  );
+}
+{
+  const stub = () => {};
+  const ctx = new Proxy(
+    {
+      createRadialGradient: () => ({ addColorStop: stub }),
+      createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+      putImageData(image) {
+        pixels = image.data.slice();
+      },
+    },
+    { get: (target, key) => target[key] ?? stub },
+  );
+  let pixels;
+  const oldContext = view.getContext;
+  view.clientWidth = 145;
+  view.clientHeight = 270;
+  view.getContext = (type) => (type === "2d" ? ctx : null);
+  window.buildArena = buildArena;
+  create();
+  studio(true);
+  assert(studioSession.arena);
+  const first = pixels;
+  assert(first.some((x) => x > 0));
+  changeLook("kit", 5);
+  assert(pixels.some((x, i) => x !== first[i]));
+  const front = pixels;
+  turnModel(160);
+  assert(pixels.some((x, i) => x !== front[i]));
+  keepLook();
+  assert.equal(draft.look.kit, 0xf35415);
+  assert.equal(studioSession, null);
+  delete window.buildArena;
+  view.getContext = oldContext;
+  console.log(
+    "V7 · Aperçu 3D du vestiaire, rotation et changement de tenue vérifiés.",
+  );
+}

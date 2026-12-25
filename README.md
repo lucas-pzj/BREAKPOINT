@@ -4,6 +4,26 @@
 
 <img src="dist/assets/cover.webp" width="300" alt="Jaquette de BREAKPOINT">
 
+## Version 7 · Road to Glory
+
+Depuis **Créer ma carrière**, choisis ton portrait et ouvre **Personnaliser** pour régler le teint, la coiffure, la barbe, la carrure et la tenue. Fais pivoter le modèle 3D avant de l’enregistrer. Tu peux aussi modifier ton apparence en cours de carrière dans **Vestiaire**. Le portrait reste fixe.
+
+Pour ton premier combat, ouvre **Finances** et signe avec Premier Round. Tu toucheras 90 € par combat pendant trois combats. Reviens au camp, sélectionne une offre à 400 € et choisis ta formule.
+
+| Contrat à 400 € | Victoire | Défaite |
+| --- | ---: | ---: |
+| Équilibré | 400 € | 100 € |
+| Garantie | 320 € | 240 € |
+| Tout pour la gagne | 560 € | 0 € |
+
+- **Conférence de presse** — Répondre aux journalistes verrouille le contrat. Si tu promets un finish à 400 € de base et gagnes avant la limite, tu ajoutes 200 € et 200 fans. Sinon tu perds 50 fans sur le bilan du combat. Une provocation augmente le cardio adverse et la tension.
+- **Équipe** — Le Club du Rhône, à Romans-sur-Isère, est gratuit. Cinq coachs spécialisés donnent +4 au lieu de +2 dans leur discipline. Les frais d’inscription sont prélevés à chaque changement de salle.
+- **Réseau** — Publie une séance entre deux combats. Retrouve tes rivaux, consulte votre bilan et propose une revanche dans l’organisation de votre dernière rencontre.
+- **Classement** — Le classement simulé de la catégorie comprend 12 combattants ou 4 combattantes, dont ton personnage. Les points changent selon le niveau des adversaires et les combats simulés entre les autres membres. Les victoires continuent de débloquer les circuits.
+- **Finances** — Les 30 dernières opérations détaillent les revenus, les primes, les frais de salle et les séances payantes. Deux sponsors supplémentaires se débloquent à 500 et 1 500 fans.
+
+Les coachs, salles, sponsors, publications et classements sont fictifs. L’ancienne sauvegarde V6 du même navigateur et de la même adresse conserve son solde, ses titres et le contrat signé. Le classement initial et le nombre de fans tiennent compte du bilan antérieur. Les rivalités et les nouvelles opérations commencent en V7.
+
 ## Version 6 · Clinch et combat au sol
 
 Dans **Entraînement**, choisis l’un des huit départs. Pour tester un enchaînement complet, sélectionne **Clinch au grillage**, projette avec U, place un direct puis un coup de marteau et lance la kimura avec U. Le menu Pause permet de recommencer l’exercice ou de revoir les échanges.
@@ -84,7 +104,8 @@ La garde dépense du cardio. La décision utilise les scores par round, puis la 
 
 ## Code et données
 
-- dist/menu.js gère les menus, la sauvegarde, le camp, les contrats et les tournois.
+- dist/menu.js gère les menus, la sauvegarde, le camp et les tournois.
+- dist/career.js gère la carrière, les contrats, les finances, les classements et le vestiaire.
 - dist/grappling.js gère les contrôles au corps à corps, les positions au sol, les soumissions et les exercices.
 - dist/fight.js contient la simulation en temps réel, l’IA, le score, les contrôles et les résultats.
 - dist/scene.js construit la cage et les personnages articulés. WebGL est prioritaire avec rendu logiciel de secours.

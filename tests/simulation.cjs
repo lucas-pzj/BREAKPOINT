@@ -41,7 +41,7 @@ const context = {
   THREE: require("../dist/assets/three.js"),
 };
 vm.runInNewContext(
-  ["promos", "menu", "grappling", "fight", "scene"]
+  ["promos", "menu", "career", "grappling", "fight", "scene"]
     .map((x) => fs.readFileSync("dist/" + x + ".js", "utf8"))
     .join("\n") +
     `
@@ -73,7 +73,7 @@ vm.runInNewContext(fs.readFileSync("tests/grappling.js", "utf8"), context, {
 });
 const persisted = memory.get("cvgmma1");
 vm.runInNewContext(
-  ["promos", "menu"]
+  ["promos", "menu", "career"]
     .map((x) => fs.readFileSync("dist/" + x + ".js", "utf8"))
     .join("\n") + "\ncareer();assert(data.career.w>0);",
   { ...context },
@@ -82,3 +82,7 @@ assert.equal(memory.get("cvgmma1"), persisted);
 vm.runInNewContext(fs.readFileSync("tests/screen.js", "utf8"), context, {
   filename: "tests/screen.js",
 });
+vm.runInNewContext(fs.readFileSync("tests/career.js", "utf8"), context, {
+  filename: "tests/career.js",
+});
+assert.equal(memory.get("cvgmma1"), persisted);
