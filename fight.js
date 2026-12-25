@@ -157,6 +157,49 @@ function movePair(f, dt) {
   }
   settle(f, 0);
 }
+// Pointer events drive attacks. Discard Safari's synthetic taps only on
+// those controls, never on a menu button, the pause button or replay UI.
+function zoomedIn() {
+  return (window.visualViewport?.scale ?? 1) > 1.02;
+}
+let wasZoomed = false;
+function syncTouchZoom(force = false) {
+  const zoom = zoomedIn();
+  document.documentElement.classList?.toggle("zoomed", zoom);
+  if (
+    zoom &&
+    (!wasZoomed || force === true) &&
+    F &&
+    ["live", "intro"].includes(F.phase)
+  )
+    pauseFight();
+  wasZoomed = zoom;
+  const hint = document.getElementById?.("zoomHint");
+  if (hint) hint.hidden = !zoom;
+}
+window.visualViewport?.addEventListener("resize", syncTouchZoom);
+window.addEventListener("pageshow", syncTouchZoom);
+function suppressControlTap(e) {
+  if (e.cancelable && !zoomedIn()) e.preventDefault();
+}
+function bindFightTouches(panel) {
+  panel.addEventListener("touchstart", suppressControlTap, { passive: false });
+  panel.addEventListener("touchend", suppressControlTap, { passive: false });
+  panel.addEventListener("dblclick", suppressControlTap);
+}
+function bindAttackButtons(buttons) {
+  for (const b of buttons) {
+    b.onpointerdown = (e) => {
+      e.preventDefault();
+      b.setPointerCapture(e.pointerId);
+      press(b.dataset.key);
+    };
+    b.onlostpointercapture =
+      b.onpointercancel =
+      b.onpointerup =
+        () => release(b.dataset.key);
+  }
+}
 function bindStick(f) {
   const el = $("#stick");
   let pointer = null;
@@ -358,18 +401,9 @@ function startFight(a, b, o, rounds) {
     '</div><div class="pause">' +
     icon("pause", "Pause", "pauseFight()") +
     '</div><div id="flash"></div><div class="reel"><div class="filmbar"><span id="filmLabel">Ralenti</span><input aria-label="Position dans le ralenti" id="filmTime" type="range" min="0" max="1000" oninput="scrubReplay(this.value/1000)"></div><div class="filmButtons"><button id="filmPlay" onclick="toggleReplay()">Pause</button><button id="filmSpeed" onclick="speedReplay()">× 0,5</button><button id="filmHit" onclick="seekImpact()">Impact</button><button id="filmZoom" onclick="zoomReplay()">Zoom</button><button id="filmExit" onclick="stopReplay()">Retour</button></div></div>';
+  bindFightTouches($("#hud .control"));
   bindStick(f);
-  for (const b of document.querySelectorAll(".key")) {
-    b.onpointerdown = (e) => {
-      e.preventDefault();
-      b.setPointerCapture(e.pointerId);
-      press(b.dataset.key);
-    };
-    b.onlostpointercapture =
-      b.onpointercancel =
-      b.onpointerup =
-        () => release(b.dataset.key);
-  }
+  bindAttackButtons(document.querySelectorAll(".key"));
   try {
     f.arena = buildArena(f);
   } catch (err) {
@@ -378,6 +412,7 @@ function startFight(a, b, o, rounds) {
   }
   last = performance.now();
   raf = requestAnimationFrame(loop);
+  syncTouchZoom(true);
 }
 function meter(p, id) {
   return (
@@ -1328,7 +1363,10 @@ function pauseFight() {
 function pauseMenu() {
   pop(
     "Pause",
-    "<p>" +
+    '<p id="zoomHint" ' +
+      (zoomedIn() ? "" : "hidden") +
+      "><em>Rapproche deux doigts sur l’écran pour dézoomer, puis reprends le combat.</em></p>" +
+      "<p>" +
       F.o.n +
       " · " +
       F.o.v +
