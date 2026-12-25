@@ -15,6 +15,10 @@ const clamp = (x, a, b) => Math.max(a, Math.min(x, b)),
       .replaceAll(">", "&gt;")
       .replaceAll('"', "&quot;");
 const symbols = {
+  person:
+    "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M3 21v-2a6 6 0 0 1 6-6h6a6 6 0 0 1 6 6v2Z",
+  feed: "M3 3h18v14H10l-6 4v-4H3zM7 8h10M7 12h6",
+  wallet: "M3 7l14-4v4M3 7h18v13H3zM21 11h-7v5h7",
   sound: "M3 9h4l5-4v14l-5-4H3z M16 8q4 4 0 8 M19 5q7 7 0 14",
   mute: "M3 9h4l5-4v14l-5-4H3z M16 9l6 6m-6 0 6-6",
   settings:
@@ -369,7 +373,7 @@ function home() {
     '</div><footer><div class="row">' +
     btn(ico("keys") + "Commandes", "help()") +
     screenControl() +
-    btn("V6 · Jaquette", "cover()", "coverLink") +
+    btn("V7 · Jaquette", "cover()", "coverLink") +
     '</div><span class="state">' +
     ico("save") +
     (persist ? "Sauvegarde locale" : "Session temporaire") +
@@ -379,7 +383,7 @@ function home() {
 }
 function cover() {
   pop(
-    "BREAKPOINT · Vol. 06",
+    "BREAKPOINT · Vol. 07",
     '<img class="cover" alt="Un combattant de BREAKPOINT dans la cage" src="assets/cover.webp"><a href="assets/cover.webp" class="act" download="BREAKPOINT.webp">Télécharger la jaquette</a>',
   );
 }
@@ -724,7 +728,7 @@ function detail(i) {
         : threshold[o.t - 1] + " victoire(s) requise(s) en carrière") +
       "</p>" +
       (purpose === 2
-        ? act("Signer le combat", "contract(" + i + ")")
+        ? act("Négocier le contrat", "negotiate(" + i + ")")
         : purpose === 1
           ? act("Sélectionner", "oid=" + i + ";setup(mode,true)")
           : act("Combat rapide", "oid=" + i + ";setup(0)") +
@@ -878,6 +882,7 @@ function create() {
       ) +
       select("Catégorie", cats, 3, "draft.weight=+this.value") +
       '</div><div id="portrait"></div></div><div id="looks"></div><div class="row actions">' +
+      act("Personnaliser", "studio(true)", "alt") +
       act("Débuter ma carrière", "debut()") +
       "</div>",
   );
@@ -887,6 +892,7 @@ function debut() {
   data.career = {
     f: {
       ...fighter(draft.i, draft.style, 59),
+      look: draft.look,
       n: draft.n || "Lulu",
       c: draft.c,
     },
@@ -899,6 +905,7 @@ function debut() {
     contract: null,
     won: {},
   };
+  circuit(data.career);
   if (me === 16) choose(16);
   save();
   career();
@@ -977,9 +984,17 @@ function campReport(c) {
         msg.r +
         " · " +
         msg.hits +
-        " frappes réussies</small><p>Prime de combat · " +
+        " frappes réussies</small><p>Revenus · " +
         msg.pay.toLocaleString("fr") +
-        " €</p></div>"
+        " €" +
+        (msg.position
+          ? " · " +
+            (msg.gain >= 0 ? "+" : "") +
+            msg.gain +
+            " fans · N° " +
+            msg.position
+          : "") +
+        "</p></div>"
       : "") +
     (w
       ? '<div class="condition">' +
@@ -1003,15 +1018,14 @@ function campReport(c) {
     "</section>"
   );
 }
-function spendSession(c) {
+function spendSession(c, label = "Séance au camp") {
   if (c.camp > 0) c.camp--;
-  else if (c.cash >= 1000) c.cash -= 1000;
-  else return false;
+  else return transfer(c, label, -1000);
   return true;
 }
 function recoverCamp() {
   const c = data.career;
-  if (!c?.wear || !spendSession(c)) return;
+  if (!c?.wear || !spendSession(c, "Récupération")) return;
   c.wear = null;
   save();
   career();
@@ -1031,8 +1045,7 @@ function debrief(c, q, f, win, method) {
   const a = f.a,
     task = objective(q.foe);
   const bonus = a[task.key] >= task.count ? Math.round(q.prize / 4) : 0;
-  const pay = (win ? q.prize : q.prize / 4) + bonus;
-  c.cash += pay;
+  const { pay, gain, position } = settleFight(c, q, win, method, bonus);
   c.lastReport = {
     w: win,
     method: f.finishName || method,
@@ -1041,6 +1054,8 @@ function debrief(c, q, f, win, method) {
     foe: q.foe.n,
     o: q.o,
     pay,
+    gain,
+    position,
   };
   // Only new damage can be carried into the next fight.
   const loads = damageKeys.map((key) =>
@@ -1059,115 +1074,15 @@ function debrief(c, q, f, win, method) {
     pay.toLocaleString("fr") +
     " €" +
     (bonus ? " dont " + bonus + " € d’objectif" : "") +
+    " · " +
+    (gain >= 0 ? "+" : "") +
+    gain +
+    " fans · N° " +
+    position +
     (c.wear ? " · Récupération disponible au camp" : "")
   );
 }
 
-function career() {
-  let c = data.career;
-  if (!c) return create();
-  mode = 3;
-  let t = tier(),
-    q = c.contract;
-  weight = c.weight;
-  show(
-    "Road to Glory",
-    '<div class="grid stack">' +
-      bio(c.f, cats[weight]) +
-      '<div class="panel col banner"><div class="row between"><b class="record">' +
-      c.w +
-      " V · " +
-      c.l +
-      ' D</b><em class="tag">' +
-      c.cash.toLocaleString("fr") +
-      " €</em></div><h3>Circuit " +
-      rank[t - 1] +
-      "</h3>" +
-      bar(
-        t == 5
-          ? 100
-          : (100 * (c.w - threshold[t - 1])) /
-              (threshold[t] - threshold[t - 1]),
-      ) +
-      "<p>" +
-      (t < 5
-        ? "Encore " +
-          (threshold[t] - c.w) +
-          " victoire(s) pour le niveau " +
-          rank[t] +
-          "."
-        : "Toutes les promotions de carrière sont ouvertes.") +
-      "</p><small>Ceintures · " +
-      (c.belts.map((i) => orgs[i].n).join(", ") || "Aucune") +
-      "</small></div></div>" +
-      campReport(c) +
-      '<div class="between wrap"><h3>Camp d’entraînement</h3><p>' +
-      c.camp +
-      ' séance(s) gratuite(s) · Puis 1 000 € par séance</p></div><div class="row wrap">' +
-      stats
-        .map((s, i) =>
-          btn(
-            s + " +2",
-            "train(" + i + ")",
-            "panel grow meta",
-            (!c.camp && c.cash < 1000) || c.f.s[i] >= 99 ? "disabled" : "",
-          ),
-        )
-        .join("") +
-      "</div>" +
-      (q
-        ? '<div class="panel between wrap">' +
-          pic(q.foe.i, 82) +
-          '<div class="grow"><em class="meta">' +
-          orgs[q.o].n +
-          " · " +
-          orgs[q.o].v +
-          "</em><h3>" +
-          q.foe.n +
-          "</h3><small>" +
-          styles[q.foe.style] +
-          " · " +
-          (q.title ? "Ceinture · 5 rounds" : "3 rounds") +
-          " · " +
-          q.prize +
-          ' € si victoire</small><p class="mission">' +
-          objective(q.foe).title +
-          " · +" +
-          Math.round(q.prize / 4) +
-          " €</p></div>" +
-          act("Combattre", "launch()") +
-          "</div>"
-        : '<p>Remporte deux combats dans la même organisation pour disputer sa ceinture.</p><div class="grid catalog">' +
-          offers()
-            .map((o) =>
-              btn(
-                '<em class="meta">' +
-                  rank[o.t - 1] +
-                  " · " +
-                  o.v +
-                  "</em><h3>" +
-                  o.n +
-                  "</h3><small>" +
-                  prize(o) +
-                  " € · " +
-                  ((c.won[o.id] || 0) >= 2 ? "Ceinture" : "Signer ce combat") +
-                  "</small>",
-                "contract(" + o.id + ")",
-                "panel col",
-              ),
-            )
-            .join("") +
-          "</div>") +
-      '<div class="row between wrap">' +
-      act(
-        q ? "Changer de contrat" : "Tous les contrats",
-        "directory(2)",
-        "alt",
-      ) +
-      btn("Nouvelle carrière", "resetAsk()", "meta") +
-      "</div>",
-  );
-}
 function resetAsk() {
   pop(
     "Remplacer ta carrière ?",
@@ -1183,7 +1098,7 @@ function resetAsk() {
 function train(i) {
   let c = data.career;
   if (c.f.s[i] >= 99 || !spendSession(c)) return;
-  c.f.s[i] = Math.min(99, c.f.s[i] + 2);
+  c.f.s[i] = Math.min(99, c.f.s[i] + coaching(c, i));
   save();
   career();
 }
@@ -1199,21 +1114,6 @@ function offers() {
 }
 function prize(o) {
   return 400 * o.t ** 2 * ((data.career.won[o.id] || 0) >= 2 ? 2 : 1);
-}
-function contract(i) {
-  let c = data.career,
-    o = orgs[i],
-    title = (c.won[i] || 0) >= 2;
-  if (o.h || o.t > tier()) return;
-  oid = i;
-  let foe = pick(
-    names
-      .map((_, j) => fighter(j, undefined, 46 + o.t * 7 + (title ? 6 : 0)))
-      .filter((f) => f.i !== c.f.i && f.i >= 12 === c.f.i >= 12),
-  );
-  c.contract = { o: i, foe, title, prize: prize(o) };
-  save();
-  career();
 }
 function launch() {
   let c = data.career,
