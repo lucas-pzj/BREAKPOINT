@@ -86,3 +86,87 @@ vm.runInNewContext(fs.readFileSync("tests/career.js", "utf8"), context, {
   filename: "tests/career.js",
 });
 assert.equal(memory.get("cvgmma1"), persisted);
+
+// Separate boot in portrait with an independent top-layer dialog.
+{
+  const orientation = {
+    matches: true,
+    addEventListener(type, fn) {
+      assert.equal(type, "change");
+      this.change = fn;
+    },
+  };
+  const gate = {
+    open: false,
+    addEventListener(type, fn) {
+      this[type] = fn;
+    },
+    showModal() {
+      assert(!this.open);
+      this.open = true;
+    },
+    close() {
+      this.open = false;
+    },
+  };
+  const page = {
+    ...doc,
+    matchMedia: (q) =>
+      q === "(orientation: portrait)" ? orientation : { matches: false },
+    getElementById: (id) => (id === "rotate" ? gate : null),
+    querySelector: () => page,
+    showModal() {
+      this.open = true;
+    },
+    close() {
+      this.open = false;
+    },
+  };
+  const temp = {
+    ...context,
+    window: page,
+    document: page,
+    gate,
+    orientation,
+    requestAnimationFrame: () => 1,
+  };
+  vm.runInNewContext(
+    ["promos", "menu", "career", "grappling", "fight"]
+      .map((x) => fs.readFileSync("dist/" + x + ".js", "utf8"))
+      .join("\n") +
+      `
+    function rotateDevice(vertical){orientation.matches=vertical;orientation.change();assert.equal(gate.open,vertical)}
+    assert(gate.open);
+    let cancelBlocked=false;
+    gate.cancel({preventDefault(){cancelBlocked=true}});
+    assert(cancelBlocked);
+    startFight(fighter(0), fighter(1), orgs[0],3);
+    assert.equal(F,null);
+    rotateDevice(false);
+    pop("Réglages","Test");
+    const html=modal.innerHTML;
+    rotateDevice(true);rotateDevice(false);
+    assert.equal(modal.innerHTML,html);
+    assert(modal.open);
+    modal.close();
+    for(const phase of ["live","intro","replay","out","break","result","pause"]){
+      F={phase,o:orgs[0],time:27,elapsed:4,queueTime:.25,touch:{x:1,y:0},filmPaused:false};
+      rotateDevice(true);
+      const frozen=["intro","live"].includes(phase)?"pause":phase;
+      assert.equal(F.phase,frozen);
+      if(phase==="replay")assert(F.filmPaused);
+      loop(performance.now()+60000);
+      assert.equal(F.time,27);assert.equal(F.elapsed,4);
+      resume();assert.equal(F.phase,frozen);
+      rotateDevice(false);assert.equal(F.phase,frozen);
+      if(["intro","live"].includes(phase)){
+        assert.equal(F.touch,null);assert.equal(F.queueTime,0);
+        resume();assert.equal(F.phase,phase);
+      }
+    }
+    console.log("V7.2 · Portrait bloqué, menu conservé, 7 phases de combat et reprise contrôlées.");
+  `,
+    temp,
+  );
+  assert.equal(memory.get("cvgmma1"), persisted);
+}

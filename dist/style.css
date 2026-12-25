@@ -2342,3 +2342,363 @@ html.zoomed #match .control,
 html.zoomed #match .control * {
   touch-action: manipulation;
 }
+
+/* V7.2 • The rotation screen covers the game and any open dialog. */
+#rotate {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  border: none;
+  padding: max(20px, env(safe-area-inset-top)) 7vw
+    max(20px, env(safe-area-inset-bottom));
+  background:
+    linear-gradient(180deg, #07090c99, #07080ae8 59%, #060708),
+    url(assets/arena.webp) center / cover;
+  text-align: center;
+  overscroll-behavior: contain;
+}
+#rotate::backdrop {
+  background: #060708;
+  backdrop-filter: none;
+}
+#rotate > div {
+  max-width: 380px;
+  margin: auto;
+}
+.turnBrand {
+  font: clamp(34px, 10vw, 54px) / 1 BC;
+  letter-spacing: -0.03em;
+}
+.turnPhone {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 94px;
+  height: 50px;
+  border: 3px solid var(--l);
+  border-radius: 11px;
+  margin: clamp(40px, 10vh, 90px) auto;
+  background: #101114;
+  box-shadow: 0 0 42px #d4ff0a21;
+}
+.turnPhone:after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  width: 3px;
+  height: 13px;
+  border-radius: 4px;
+  background: var(--l);
+}
+.turnPhone img {
+  width: 35px;
+}
+#turnTitle {
+  font-size: clamp(32px, 9vw, 46px);
+}
+#turnHint {
+  margin-top: 13px;
+  font-size: clamp(14px, 4vw, 17px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .turnPhone {
+    animation: turnDevice 3s ease-in-out infinite;
+  }
+}
+@keyframes turnDevice {
+  0%,
+  15% {
+    transform: rotate(-90deg);
+  }
+  48%,
+  88% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(-90deg);
+  }
+}
+@media (orientation: portrait) {
+  html,
+  body {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+  #rotate {
+    display: flex;
+    z-index: 10000;
+  }
+  #menu,
+  #match,
+  #modal {
+    visibility: hidden;
+    pointer-events: none;
+  }
+  #modal::backdrop {
+    background: transparent;
+    backdrop-filter: none;
+  }
+}
+
+/* Short landscape displays, including Safari with its toolbars visible. */
+@media (orientation: landscape) and (max-height: 640px) {
+  :root {
+    --h: clamp(44px, 12dvh, 60px);
+    --p: 3vw;
+  }
+  header {
+    flex-wrap: nowrap;
+    gap: 2vw;
+    padding: 0 var(--p);
+  }
+  header .brand {
+    font-size: clamp(10px, 1.6vw, 15px);
+  }
+  header .row {
+    gap: 4px;
+  }
+  header .user {
+    margin: 0;
+    padding-left: 8px;
+  }
+  header .user .pic {
+    width: 32px;
+  }
+  header .user .name,
+  footer .state {
+    display: none;
+  }
+  header nav {
+    order: 0;
+    flex: 1;
+    width: auto;
+    height: 100%;
+    gap: 1vw;
+    justify-content: space-evenly;
+  }
+  header nav button {
+    font-size: clamp(10px, 1.45vw, 14px);
+    letter-spacing: 0;
+  }
+  .home {
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(160px, 28vw, 325px);
+    grid-template-rows: minmax(0, 1fr) 40px;
+    column-gap: 2vw;
+  }
+  .wall {
+    inset: 0;
+  }
+  .wall:before {
+    background-position: 63% 20%;
+    right: 12%;
+  }
+  .wall:after {
+    background:
+      linear-gradient(90deg, #050608ae, transparent 48%, #060708 87%),
+      linear-gradient(0deg, #060708, transparent 40%);
+  }
+  .intro {
+    padding: 0 0 0 1.5vw;
+    gap: clamp(7px, 3dvh, 18px);
+    justify-content: center;
+    min-height: 0;
+  }
+  .intro h1 {
+    font-size: clamp(36px, min(15dvh, 10vw), 96px);
+    flex: none;
+  }
+  .intro .kicker {
+    font-size: clamp(10px, 1.4vw, 14px);
+  }
+  .intro .start {
+    margin: 0;
+    min-height: 42px;
+    padding: 8px 18px;
+    font-size: clamp(14px, 1.85vw, 19px);
+  }
+  .home .tiles {
+    grid-template-columns: 1fr;
+    grid-template-rows: repeat(3, minmax(0, 1fr));
+    gap: 7px;
+    padding: 10px 0 0;
+  }
+  .home .tile {
+    height: auto;
+    min-height: 0;
+    padding: 8px 12px;
+    gap: 8px;
+    align-items: center;
+    justify-content: flex-start;
+    flex-direction: row;
+  }
+  .home .tile:before {
+    background-size: 202% auto;
+    background-position: var(--pos);
+  }
+  .home .tile:after {
+    background: linear-gradient(90deg, #040508dc, #04050870 65%, transparent);
+  }
+  .home .tile b {
+    font-size: clamp(16px, 2.4vw, 26px);
+  }
+  .home .tile svg {
+    width: clamp(17px, 2.3vw, 26px);
+  }
+  .home footer {
+    height: 40px;
+    grid-column: 1/-1;
+    font-size: 12px;
+  }
+  .home footer button {
+    min-height: 38px;
+  }
+  footer .row {
+    gap: 18px;
+  }
+  .page {
+    padding: 14px var(--p) 20px;
+  }
+  .page .inner {
+    gap: 13px;
+  }
+  .page h2 {
+    font-size: clamp(26px, 4vw, 38px);
+  }
+  .page .stack {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .page .fighter {
+    padding: 12px;
+    gap: 10px;
+  }
+  .page .fighter .pic {
+    width: min(28%, 100px);
+  }
+  .page .fighter {
+    flex-direction: row !important;
+  }
+  .page .vs:after {
+    top: 50%;
+    font-size: 1.3rem;
+  }
+  .page .fighter h3 {
+    font-size: 1.3rem;
+  }
+  .page .panel:not(.bpFight) {
+    padding: 12px;
+  }
+  .page .bpStats .panel {
+    padding: 7px;
+  }
+  .page .actions {
+    position: sticky;
+    bottom: 0;
+    background: #0a0c10f2;
+    z-index: 3;
+    padding: 6px;
+    gap: 8px;
+  }
+  .actions .act,
+  dialog .act {
+    min-height: 42px;
+    padding: 8px 15px;
+    font-size: 16px;
+  }
+  #modal {
+    max-height: calc(
+      100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 12px
+    );
+    width: min(
+      680px,
+      calc(
+        100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 26px
+      )
+    );
+    padding: 12px 18px;
+    overflow: auto;
+  }
+  #modal > .col {
+    gap: 9px;
+  }
+  #modal .bpStudio {
+    grid-template-columns: 1fr 2fr;
+  }
+  .bpStudio .col {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-content: center;
+    gap: 6px 12px;
+  }
+  .bpStudio label {
+    font-size: 12px;
+  }
+  .bpStudio select {
+    height: 36px;
+    margin-top: 1px;
+  }
+  #bpPreview {
+    height: clamp(125px, 43dvh, 250px);
+    margin-bottom: 4px;
+  }
+  .pause {
+    top: 1dvh;
+    right: 4px;
+  }
+  .topHud {
+    width: calc(100% - 104px);
+    grid-template-columns: minmax(0, 1fr) 80px minmax(0, 1fr);
+  }
+  .meter,
+  .meter .grow,
+  .meter .between {
+    min-width: 0;
+  }
+  .replaying .reel {
+    bottom: max(4px, env(safe-area-inset-bottom));
+  }
+  .filmButtons button {
+    font-size: clamp(13px, 2.2vw, 18px);
+  }
+}
+@media (orientation: landscape) and (max-width: 710px) {
+  header .brand b,
+  header .user {
+    display: none;
+  }
+  header .brand {
+    font-size: 9px;
+  }
+  .page .fighter .pic {
+    display: none;
+  }
+  .home .tiles {
+    gap: 4px;
+  }
+}
+@media (orientation: landscape) and (max-height: 310px) {
+  .intro .kicker {
+    display: none;
+  }
+  .home {
+    grid-template-rows: minmax(145px, 1fr) 36px;
+    min-height: 181px;
+  }
+  .home footer {
+    height: 36px;
+  }
+  .home .tile {
+    padding: 4px 8px;
+  }
+  .control .key {
+    min-height: 38px;
+  }
+  .radar {
+    display: none;
+  }
+}

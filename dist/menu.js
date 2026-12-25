@@ -138,12 +138,24 @@ function audio(k, v = 1, speed = 1) {
   a.currentTime = 0;
   a.play().catch(() => {});
 }
+const verticalScreen = window.matchMedia?.("(orientation: portrait)");
+function portraitMode() {
+  return !!verticalScreen?.matches;
+}
+async function requestLandscape() {
+  try {
+    await window.screen?.orientation?.lock?.("landscape");
+  } catch {
+    // When locking isn't supported, the in-game rotation screen stays active.
+  }
+}
 function mix() {
   for (let k of ["music", "crowd"]) {
     let a = samples[k];
     if (
       data.sound &&
       !document.hidden &&
+      !portraitMode() &&
       (k == "music" ? ring.hidden && data.music : !ring.hidden)
     ) {
       a.volume = k == "music" ? 0.24 : 0.58;
@@ -373,7 +385,7 @@ function home() {
     '</div><footer><div class="row">' +
     btn(ico("keys") + "Commandes", "help()") +
     screenControl() +
-    btn("V7.1 · Jaquette", "cover()", "coverLink") +
+    btn("V7.2 · Jaquette", "cover()", "coverLink") +
     '</div><span class="state">' +
     ico("save") +
     (persist ? "Sauvegarde locale" : "Session temporaire") +
@@ -421,6 +433,7 @@ function screenControl() {
 function refreshScreenControl() {
   const button = $("#screenControl");
   if (button) button.outerHTML = screenControl();
+  if (fullElement()) requestLandscape();
 }
 document.addEventListener("fullscreenchange", refreshScreenControl);
 document.addEventListener("webkitfullscreenchange", refreshScreenControl);

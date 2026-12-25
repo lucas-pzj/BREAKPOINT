@@ -1,8 +1,14 @@
 # BREAKPOINT
 
-[**Jouer à BREAKPOINT**](https://lucas-pzj.github.io/BREAKPOINT/) · Sur mobile, lance un combat rapide et tourne ton téléphone en paysage. La sauvegarde reste dans le navigateur utilisé, à la même adresse.
+[**Jouer à BREAKPOINT**](https://lucas-pzj.github.io/BREAKPOINT/) · Tourne ton téléphone en paysage dès l’accueil. La sauvegarde reste dans le navigateur utilisé, à la même adresse.
 
 <img src="dist/assets/cover.webp" width="300" alt="Jaquette de BREAKPOINT">
+
+## Version 7.2 · Paysage uniquement
+
+Le jeu demande le mode paysage à l’installation et au passage en plein écran. Quand le navigateur laisse la rotation libre, un écran d’attente bloque les commandes en portrait. Si nécessaire, désactive le verrouillage de la rotation sur ton téléphone.
+
+En combat, repasse en paysage puis touche **Reprendre**. Le chrono et les actions restent suspendus pendant la rotation. En ralenti, touche **Lire**. Les menus et les résultats ouverts restent en place. Les commandes de la V7.1 conservent la protection contre le zoom au double appui.
 
 ## Version 7 · Road to Glory
 
