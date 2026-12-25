@@ -143,3 +143,103 @@ mode = 2;
 console.log(
   "V9 · 20 KO debout, recul, appuis et trajectoires du ralenti vérifiés.",
 );
+
+// V10. Keep observation, feints and planned combinations out of the replay and career.
+{
+  const oldMode = mode,
+    oldDiff = data.diff;
+  mode = 0;
+  const prior = JSON.stringify(data);
+  for (let style = 0; style < 5; style++) {
+    const f = duel();
+    f.b.p = fighter(1, style);
+    const m = readFight(f, 0.01);
+    assert(tacticalHint(f).includes(styles[style]));
+    assert.equal(
+      chooseString(f, m, 0.98, () => 0),
+      fightPlans[style].strings[0],
+    );
+    assert.equal(
+      chooseString(f, m, 2, () => 0),
+      "",
+    );
+    f.a.guard = true;
+    for (let i = 0; i < 300; i++) readFight(f, 0.01);
+    assert(m.cover > 0.52 && tacticalHint(f).includes("foie"));
+    assert.equal(
+      chooseString(f, m, 0.98, () => 0),
+      "oj",
+    );
+    f.a.guard = false;
+    readFight(f, 5);
+    for (const k of "jjj") {
+      f.a.action = { k, t: 0, h: 0.128 };
+      const n = m.recent.length;
+      readFight(f, 0.01);
+      assert.equal(m.recent.length, n);
+      f.a.action.t = 0.12;
+      readFight(f, 0.01);
+      readFight(f, 0.01);
+      assert.equal(m.recent.length, n + 1);
+    }
+    assert.equal(m.pattern, "j");
+    assert(tacticalHint(f).includes("Jab"));
+    for (const k of "olkueolk") {
+      f.a.action = { k, t: 0.2, h: 0.21 };
+      readFight(f, 0.01);
+    }
+    assert.equal(m.recent.length, 8);
+    assert(!m.pattern);
+  }
+  const f = duel();
+  f.elapsed = 2;
+  const m = readFight(f, 0.01);
+  assert(startFeint(f, m));
+  f.b.action.t = 0.115;
+  assert(strikeMotion(f.b.action).drive < 0.5);
+  assert.equal(f.b.energy, 97);
+  step(f, 19);
+  assert(!f.b.action);
+  assert.equal(f.a.hp, 100);
+  assert.equal(f.b.shots, 0);
+  assert(!f.a.impact);
+  assert(!startFeint(f, m));
+  f.b.energy = 12;
+  f.brain = 0;
+  m.combo = "ki";
+  bot(f, 0.01);
+  assert(m.rest && !m.combo && !f.b.action && f.b.walk < 0);
+  f.b.energy = 37;
+  bot(f, 0.01);
+  assert(m.rest);
+  f.b.energy = 55;
+  bot(f, 0.01);
+  assert(!m.rest);
+  f.b.stun = 0.1;
+  m.combo = "k";
+  bot(f, 0.01);
+  assert(!m.combo);
+  assert.equal(JSON.stringify(data), prior);
+  for (const difficulty of [0, 1, 2]) {
+    data.diff = difficulty;
+    const g = duel();
+    g.b.p = fighter(1, 0);
+    g.brain = 0;
+    const memory = readFight(g, 0.01);
+    memory.combo = "j";
+    bot(g, 0.01);
+    assert.equal(g.b.action.k, "j");
+    assert.equal(g.b.energy, 94);
+    assert.equal(g.b.shots, 1);
+  }
+  mode = 2;
+  const spar = duel();
+  spar.brain = 0;
+  step(spar, 20);
+  assert(!spar.scout && !spar.b.action);
+  mode = oldMode;
+  data.diff = oldDiff;
+  console.log(
+    "V10 · 5 styles, 3 difficultés, mémoire sur 8 gestes, garde, feinte, fatigue, interruption et sparring vérifiés.",
+  );
+}

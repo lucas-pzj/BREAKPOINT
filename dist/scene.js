@@ -157,7 +157,7 @@ function strikeMotion(u) {
     early = u.k === "j" ? 0.1 : kick ? 0.29 : 0.23;
   const x = clamp((progress - early) / (1 - early), 0, 1);
   const smooth = (v) => v * v * (3 - 2 * v);
-  const drive = smooth(x) * (1 - smooth(recovery));
+  const drive = smooth(x) * (1 - smooth(recovery)) * (u.feint ? 0.39 : 1);
   // The supporting foot and pelvis turn before the shin extends.
   const rotate = smooth(clamp(progress * 1.35, 0, 1)) * (1 - smooth(recovery));
   const chamber = kick

@@ -553,18 +553,54 @@ function holdBot(f, dt) {
   const top = (f.clinch || f.ground) === -1;
   f.brain = 0.49 + Math.random() * 0.43 - data.diff * 0.074;
   p.guard = false;
-  if (p.energy < 14 || Math.random() < (f.a.action ? 0.44 : 0.12)) {
+  if (
+    p.energy < 14 ||
+    Math.random() <
+      (f.a.action && f.a.action.t >= [0.24, 0.16, 0.105][data.diff]
+        ? 0.44
+        : 0.12)
+  ) {
     p.guard = p.energy > 3;
     return;
   }
+  const style = p.p.style,
+    wrestler = style === 2,
+    submission = style === 3;
   let k;
-  if (f.clinch)
-    k = top ? pick(["j", "k", "u", "u", "l"]) : pick(["e", "u", "j", "k"]);
-  else if (top) {
-    if (p.chain >= 2 && f.level && p.energy >= 18) k = "u";
-    else if (!f.level) k = pick(["l", "l", "j", "k"]);
-    else k = pick(["k", "j", "l", "o", f.posture ? "k" : "i"]);
-  } else k = pick(["l", "i", "j", f.level === 2 ? "l" : "u"]);
+  if (f.clinch) {
+    if (top)
+      k = pick(
+        wrestler || submission
+          ? ["u", "u", "l", "k"]
+          : style === 1
+            ? ["k", "k", "o", "i"]
+            : ["j", "k", "e", "o"],
+      );
+    else
+      k = pick(
+        wrestler || submission ? ["u", "u", "j", "e"] : ["e", "e", "j", "k"],
+      );
+  } else if (top) {
+    if (
+      p.chain >= 2 &&
+      f.level &&
+      p.energy >= 18 &&
+      (submission || Math.random() < (wrestler ? 0.45 : 0.24))
+    )
+      k = "u";
+    else if (!f.level)
+      k = pick(
+        submission || wrestler ? ["l", "l", "l", "j"] : ["l", "j", "k", "i"],
+      );
+    else if (submission) k = pick(["j", "j", "k", "o"]);
+    else
+      k = pick(["k", "j", f.level < 2 ? "l" : "k", "o", f.posture ? "k" : "i"]);
+  } else
+    k = pick(
+      submission || wrestler
+        ? ["l", "i", "j", "u", "u"]
+        : ["l", "l", "i", "e", "j"],
+    );
   go(k, p);
 }
 function holdStep(f, dt) {

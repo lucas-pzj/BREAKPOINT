@@ -4,6 +4,12 @@
 
 <img src="dist/assets/cover.webp" width="300" alt="Jaquette de BREAKPOINT">
 
+## Version 10 · Adversaires et conseils du coin
+
+Les cinq styles ont leurs propres distances, enchaînements et choix de lutte. Les adversaires peuvent amorcer un jab sans toucher, interrompre une série et reculer pour reprendre leur souffle. Le niveau change notamment leur délai de réaction et la fréquence des enchaînements.
+
+En combat rapide, en tournoi et en carrière, l’adversaire tient compte de tes huit derniers gestes debout et du temps passé en garde haute. Cette mémoire disparaît à la fin du combat. Ouvre **Pause** ou attends la fin du round pour lire le conseil de ton coin. Le partenaire d’entraînement garde ses exercices guidés.
+
 ## Version 9 · Frappes et KO
 
 Le pied d’appui pivote avant l’extension d’un kick. Sur un crochet, la main libre protège la tempe. Le recul dépend du coup et de son angle, avec un appui de rattrapage. Une garde réussie amortit le choc.

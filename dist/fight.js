@@ -897,7 +897,10 @@ function bot(f, dt) {
     level = data.diff;
   f.brain -= dt;
   f.protect = (f.protect || 0) - dt;
-  if (f.ground || f.clinch) return holdBot(f, dt);
+  if (f.ground || f.clinch) {
+    if (f.scout) f.scout.combo = "";
+    return holdBot(f, dt);
+  }
   if (mode === 2) {
     b.side = 0;
     b.walk = 0;
@@ -914,53 +917,232 @@ function bot(f, dt) {
     }
     return;
   }
+  standBot(f, dt, d, level);
+}
+// Distances in metres. Strings are short combinations, not guaranteed hits.
+// Each next strike goes through the normal range, recovery and stamina checks.
+const fightPlans = [
+  {
+    range: 1.04,
+    strings: ["jjk", "jok", "jk", "oj", "kj", "jkl"],
+    clinch: 0.04,
+    tip: "Le boxeur enchaîne à mi-distance. Sors de l’axe après son jab.",
+  },
+  {
+    range: 1.34,
+    strings: ["li", "jl", "lj", "il", "lo", "ji"],
+    clinch: 0.42,
+    tip: "Le spécialiste du muay-thaï cherche la distance de kick. Entre après sa frappe puis ressors du clinch.",
+  },
+  {
+    range: 0.91,
+    strings: ["ju", "u", "lu", "ju", "koj", "u"],
+    clinch: 0.55,
+    tip: "Le lutteur veut te coller à la cage. Garde le centre et prépare ta défense de projection.",
+  },
+  {
+    range: 1.01,
+    strings: ["ou", "ju", "u", "jlu", "lo", "ku"],
+    clinch: 0.32,
+    tip: "Le spécialiste du sol cherche la soumission. Empêche le passage de garde et relève-toi.",
+  },
+  {
+    range: 1.17,
+    strings: ["jk", "lj", "ju", "oi", "jl", "lok"],
+    clinch: 0.19,
+    tip: "L’adversaire alterne pieds, poings et lutte. Change de distance après chaque échange.",
+  },
+];
+function planFor(b) {
+  return fightPlans[b.p.style] || fightPlans[4];
+}
+function readFight(f, dt) {
+  const m = (f.scout ??= {
+    recent: [],
+    cover: 0,
+    combo: "",
+    rest: false,
+    feintAt: 1,
+    seen: null,
+  });
+  const a = f.a;
+  m.cover += (Number(a.guard) - m.cover) * (1 - Math.exp(-dt / 2.5));
+  // Only recognise an attack once it has visibly developed, never a queued input.
+  const move = a.action;
+  if (
+    move &&
+    !move.grapple &&
+    move !== m.seen &&
+    move.t >= Math.min(0.11, move.h)
+  ) {
+    m.seen = move;
+    m.recent.push(move.k);
+    if (m.recent.length > 8) m.recent.shift();
+    const count = (key) => m.recent.filter((x) => x === key).length;
+    m.pattern = m.recent.find(
+      (k) => count(k) >= Math.max(3, Math.ceil(m.recent.length * 0.5)),
+    );
+  }
+  if (f.b.energy < 23) m.rest = true;
+  else if (f.b.energy >= 49) m.rest = false;
+  return m;
+}
+function tacticalHint(f) {
+  const b = f.b,
+    m = f.scout;
+  if (mode === 2 || !b?.p) return "";
+  let text = planFor(b).tip;
+  if (m?.cover > 0.52)
+    text =
+      "Tu restes longtemps en garde haute. Attention au foie et aux jambes.";
+  else if (m?.pattern) {
+    const hint = {
+      e: "L’adversaire peut viser le corps pendant ton esquive.",
+      u: "Prépare ta lutte derrière un jab.",
+      o: "Remonte à la tête après une frappe au corps.",
+      l: "Varie la hauteur de tes kicks.",
+    };
+    text =
+      "Tu répètes le même geste (« " +
+      attacks[m.pattern][0] +
+      " »). " +
+      (hint[m.pattern] || "Marque une pause, puis vise le corps.");
+  }
+  return (
+    "<p><em>Conseil du coin · " +
+    styles[b.p.style] +
+    "</em><br>" +
+    text +
+    "</p>"
+  );
+}
+function chooseString(f, m, d, random = Math.random) {
+  const plan = planFor(f.b);
+  const ready = (str) =>
+    attacks[str[0]][3] >= d - 0.025 && attacks[str[0]][5] <= f.b.energy;
+  let options = plan.strings.filter(ready);
+  if (random() < [0.32, 0.61, 0.83][data.diff]) {
+    let response =
+      m.cover > 0.52 || m.pattern === "e"
+        ? ["oj", "lo", "ol"]
+        : m.pattern === "u"
+          ? ["lj", "ij"]
+          : m.pattern === "l" || m.pattern === "o"
+            ? ["jk", "ji"]
+            : m.pattern
+              ? ["lj", "ju", "oj"]
+              : [];
+    response = response.filter(ready);
+    if (response.length) options = response;
+  }
+  if (!options.length && d <= 1.53 && plan.range >= 1.15) options = ["lj"];
+  return options[Math.floor(random() * options.length)] || "";
+}
+function startFeint(f, m) {
+  const b = f.b;
+  if (b.energy < 38 || b.action || b.stun > 0 || f.elapsed < m.feintAt)
+    return false;
+  b.action = {
+    k: "j",
+    feint: true,
+    t: 0,
+    h: 0.115,
+    d: 0.285,
+    aim: f.spin,
+    done: true,
+  };
+  b.energy -= 3;
+  b.recover = 0.35;
+  b.guard = false;
+  m.feintAt = f.elapsed + 3.4;
+  f.brain = 0.32;
+  return true;
+}
+function standBot(f, dt, d, level) {
+  const { a, b } = f,
+    plan = planFor(b),
+    m = readFight(f, dt);
+  const crowded = fenceGap(b) < 0.38;
+  const tooFar = d > plan.range + 0.09;
+  if (b.stun > 0 || m.rest || d > 1.65) m.combo = "";
   if (f.brain <= 0 && !b.action && b.stun <= 0) {
-    b.side = Math.random() < 0.25 + level * 0.13 ? pick([-0.8, 0.8]) : 0;
-    f.brain = (0.39 + Math.random() * 0.51) * [1.4, 1, 0.65][level];
-    let defending =
-      b.energy < 22 ||
-      Math.random() < (a.action?.t >= 0 ? 0.34 + level * 0.12 : 0.19);
-    f.protect = defending ? 0.33 + Math.random() * 0.41 : 0;
-    if (!f.ground && b.counterUntil > f.elapsed && d < 1.25) {
-      f.protect = 0;
-      go(b.energy >= 14 ? "k" : "j", b);
+    const turn = Math.random();
+    b.side = turn < 0.26 + level * 0.1 ? pick([-0.76, 0.76]) : 0;
+    f.brain = (0.49 + Math.random() * 0.42) * [1.32, 1, 0.79][level];
+    f.protect = 0;
+    const incoming = a.action;
+    const threat =
+      incoming &&
+      !incoming.done &&
+      incoming.t >= [0.24, 0.16, 0.105][level] &&
+      d <= incoming.range + 0.1;
+    const predictsHead = m.pattern && "jki".includes(m.pattern);
+    if (m.rest) {
+      f.protect = 0.24;
+      b.side = pick([-0.6, 0.6]);
+    } else if (b.counterUntil > f.elapsed && d <= 1.3) {
+      m.combo = "";
+      go(d <= 1.18 && b.energy > 30 ? "k" : "j", b);
+    } else if (threat && Math.random() < 0.38 + level * 0.16) {
+      m.combo = "";
+      if ("jki".includes(incoming.k) && Math.random() < 0.48) go("e", b);
+      else if ("lo".includes(incoming.k)) {
+        b.side = pick([-1, 1]);
+        m.evadeUntil = f.elapsed + 0.29;
+      } else f.protect = 0.38;
     } else if (
-      !f.ground &&
-      defending &&
-      a.action &&
-      "jki".includes(a.action.k) &&
-      !a.action.done &&
-      b.energy > 23 &&
-      Math.random() < 0.18 + 0.22 * level
+      !m.combo &&
+      d < 1.46 &&
+      Math.random() < (predictsHead ? 0.36 : m.pattern === "u" ? 0.3 : 0.12)
     ) {
-      f.protect = 0;
-      go("e", b);
-    } else if (!defending) {
-      if (d < 1.04 && Math.random() < (fenceGap(a) < 0.42 ? 0.52 : 0.105))
-        tieUp(f, b);
-      else if (d < 1.53)
-        go(
-          d > 1.3
-            ? pick(["l", "i"])
-            : pick([
-                "j",
-                "j",
-                "k",
-                "k",
-                "l",
-                "o",
-                ...(a.guard ? ["o", "l"] : []),
-                "i",
-                "u",
-                ...([2, 3].includes(b.p.style) ? ["u", "u"] : []),
-              ]),
-          b,
-        );
+      f.protect = 0.26 + Math.random() * 0.21;
+    } else if (
+      !m.combo &&
+      d <= 1.04 &&
+      m.cover < 0.45 &&
+      Math.random() < plan.clinch * (fenceGap(a) < 0.42 ? 1.5 : 1)
+    ) {
+      tieUp(f, b);
+    } else {
+      const continuing = !!m.combo;
+      let seq = m.combo || chooseString(f, m, d);
+      m.combo = "";
+      if (
+        !continuing &&
+        seq &&
+        d < 1.35 &&
+        Math.random() < 0.08 + 0.06 * level &&
+        startFeint(f, m)
+      ) {
+        m.combo = seq[0] === "j" ? "o" : seq[0];
+      } else if (seq && d <= attacks[seq[0]][3] + 0.025 && go(seq[0], b)) {
+        if (
+          b.action &&
+          !f.ground &&
+          !f.clinch &&
+          seq.length > 1 &&
+          b.energy >= attacks[seq[1]][5] + 12 &&
+          Math.random() < [0.26, 0.57, 0.81][level]
+        ) {
+          m.combo = seq.slice(1);
+          f.brain = b.action.d + [0.18, 0.095, 0.045][level];
+        }
+      } else f.brain = 0.16;
     }
   }
-  b.guard = f.protect > 0 && !b.action && b.stun <= 0;
-  b.walk = b.energy < 22 ? -1 : d > 1.07 ? 1 : d < 0.8 ? -0.6 : 0;
-  if (fenceGap(b) < 0.38) {
+  if (f.clinch || f.ground) return;
+  b.guard = f.protect > 0 && !b.action && b.stun <= 0 && b.energy > 3;
+  const retreat = m.rest || m.evadeUntil > f.elapsed;
+  b.walk = retreat
+    ? d < 1.92
+      ? -1
+      : 0
+    : tooFar
+      ? 1
+      : d < plan.range - 0.15
+        ? -0.65
+        : 0;
+  if (crowded) {
     const toward = b.x * Math.sin(f.spin) - b.z * Math.cos(f.spin);
     b.side = toward >= 0 ? 1 : -1;
     b.walk = Math.max(0.35, b.walk);
@@ -1087,6 +1269,7 @@ function tick(f, dt) {
         !f.ground &&
         !f.clinch &&
         m.k !== "e" &&
+        !m.feint &&
         m.t < m.h &&
         spacing(f) > 0.86
       )
@@ -1134,6 +1317,7 @@ function bell() {
         ? "Tu as perdu la reprise. Varie les coups et vise les jambes."
         : "Garde la distance et surveille ton cardio.") +
       "</p>" +
+      tacticalHint(f) +
       cornerPanel(f) +
       act("Round suivant", "nextRound()") +
       "<details><summary>Statistiques du combat</summary>" +
@@ -1183,6 +1367,15 @@ function nextRound() {
   f.previous = null;
   f.spin = f.cameraSpin = 0;
   if (f.tape) f.tape.length = 0;
+  if (f.scout) {
+    f.scout.combo = "";
+    f.scout.seen = null;
+    f.scout.cover *= 0.55;
+    f.scout.rest = false;
+    f.scout.evadeUntil = 0;
+  }
+  f.protect = 0;
+  f.brain = 0.25;
   f.r++;
   f.time = data.round;
   f.phase = "intro";
@@ -1513,6 +1706,7 @@ function pauseMenu() {
       F.o.v +
       "</p>" +
       act("Reprendre", "resume()") +
+      tacticalHint(F) +
       (mode === 2 && F.practice
         ? act("Recommencer l’exercice", "resetPractice()", "alt")
         : "") +
