@@ -1,0 +1,1901 @@
+"use strict";
+// Coordinates in metres. X points toward the opponent, Y is up.
+function transition(f) {
+  if (!f.previous) return 1;
+  const r = clamp(
+    (f.elapsed - f.previous.at) / (f.previous.technique ? 0.48 : 0.42),
+    0,
+    1,
+  );
+  return r * r * (3 - 2 * r);
+}
+// Compute the skeleton on the pair's attack axis. Transform each joint
+// once to mat coordinates so facing, throws and replays share the same basis.
+function pose(f, p, local = false) {
+  const angle = f.spin,
+    c = Math.cos(angle),
+    s = Math.sin(angle);
+  const x = (f.a.x + f.b.x) / 2,
+    z = (f.a.z + f.b.z) / 2;
+  const aligned = (q) => ({ ...q, x: (q.x - x) * c + (q.z - z) * s });
+  const prev = f.previous;
+  const pair = {
+    ...f,
+    a: aligned(f.a),
+    b: aligned(f.b),
+    previous: prev ? { ...prev, a: aligned(prev.a), b: aligned(prev.b) } : null,
+  };
+  const result = localPose(pair, p === f.a ? pair.a : pair.b);
+  if (local) return result;
+  const world = (v) => {
+    const dx = v.x,
+      dz = v.z;
+    v.x = x + dx * c - dz * s;
+    v.z = z + dx * s + dz * c;
+  };
+  for (const key of ["head", "neck", "chest", "hip"]) world(result[key]);
+  for (const leg of result.legs)
+    for (const k of ["foot", "thigh", "knee"]) world(leg[k]);
+  for (const arm of result.arms)
+    for (const k of ["shoulder", "hand", "elbow"]) world(arm[k]);
+  return result;
+}
+function localPose(f, p) {
+  const target = stance(f, p),
+    blend = transition(f);
+  if (blend === 1) return target;
+  const prev = f.previous;
+  const from = stance(
+    {
+      ...grapplingState(prev),
+      ground: prev.ground,
+      elapsed: prev.at,
+      spin: f.spin,
+      phase: "live",
+      a: prev.a,
+      b: prev.b,
+    },
+    p === f.a ? prev.a : prev.b,
+  );
+  const mix = (a, b, keys) => {
+    for (const key of keys) a[key].lerp(b[key], 1 - blend);
+  };
+  mix(target, from, ["hip", "chest", "neck", "head"]);
+  for (let i = 0; i < 2; i++) {
+    mix(target.legs[i], from.legs[i], ["thigh", "knee", "foot"]);
+    mix(target.arms[i], from.arms[i], ["shoulder", "elbow", "hand"]);
+  }
+  for (const key of ["twist", "tilt"])
+    target[key] += (from[key] - target[key]) * (1 - blend);
+  if (prev.technique) projectPose(f, p, target, from, blend);
+  return target;
+}
+// The support leg stays planted during a sweep. A double leg carries both feet
+// through the air. Use the same sampled clock for live action and replay.
+function projectPose(f, p, target, from, blend) {
+  const lifted = f.previous.technique === "lift",
+    top = p.s === f.ground;
+  const arc = Math.sin(Math.PI * blend);
+  const height = top ? (lifted ? 0.235 : 0.065) : lifted ? 0.46 : 0.035;
+  const shift = top ? 0.08 : 0.16;
+  const curve = (a, h = height, side = shift) => {
+    a.y += h * arc;
+    a.z += p.s * arc * side;
+  };
+  const chain = (base, joint, end, length, normal) => {
+    const dir = end.clone().sub(base);
+    const d = dir.length();
+    if (d < 1e-5) return;
+    dir.normalize();
+    const axis = joint.clone().sub(base);
+    axis.addScaledVector(dir, -axis.dot(dir));
+    if (axis.lengthSq() < 0.0001) {
+      axis.copy(normal);
+      axis.addScaledVector(dir, -axis.dot(dir));
+    }
+    const prior = joint.clone();
+    joint
+      .copy(base)
+      .lerp(end, 0.5)
+      .addScaledVector(
+        axis.normalize(),
+        Math.sqrt(Math.max(0, length * length - (d * d) / 4)),
+      )
+      .lerp(prior, 1 - arc);
+  };
+  // Preserve the spine as the trunk turns through ninety degrees.
+  const length =
+    from.chest.distanceTo(from.hip) * (1 - blend) + (top ? 0.53 : 0.52) * blend;
+  const spine = target.chest.clone().sub(target.hip);
+  const adjust = spine.clone().setLength(length).sub(spine).multiplyScalar(arc);
+  curve(target.hip);
+  for (const v of [target.head, target.chest, target.neck]) {
+    v.add(adjust);
+    curve(v);
+  }
+  target.twist += arc * (lifted ? 0.14 : 0.62);
+  for (const leg of target.legs) {
+    curve(leg.thigh);
+    curve(leg.knee, height, shift + leg.r * 0.08);
+    if (!top) {
+      curve(leg.foot, lifted ? 0.57 : leg.r === 1 ? 0.34 : 0.09, leg.r * 0.22);
+      leg.foot.x += arc * p.s * (lifted ? 0.17 : leg.r === 1 ? 0.36 : -0.1);
+    } else if (!lifted && leg.r === -1) {
+      leg.foot.x += arc * p.s * 0.65;
+      leg.foot.y += arc * 0.09;
+    }
+    chain(
+      leg.thigh,
+      leg.knee,
+      leg.foot,
+      0.449,
+      new THREE.Vector3(p.s, 0, leg.r * 0.4),
+    );
+  }
+  for (const arm of target.arms) {
+    arm.shoulder.add(adjust);
+    curve(arm.shoulder);
+    curve(arm.elbow);
+    curve(arm.hand, top && lifted ? 0.16 : height, shift + arm.r * 0.075);
+    if (!top) arm.hand.z += arc * arm.r * 0.25;
+    chain(
+      arm.shoulder,
+      arm.elbow,
+      arm.hand,
+      0.35,
+      new THREE.Vector3(0, -1, arm.r * 0.65),
+    );
+  }
+}
+// A short load, accelerating extension, then a slower return to guard.
+// The peak uses the damage clock, including the sampled frame just after contact.
+function strikeMotion(u) {
+  if (!u) return { drive: 0, load: 0 };
+  const progress = clamp(u.t / u.h, 0, 1);
+  const recovery = clamp((u.t - u.h - 0.017) / (u.d - u.h - 0.017), 0, 1);
+  const kick = u.k === "i" || u.k === "l",
+    early = u.k === "j" ? 0.1 : kick ? 0.29 : 0.23;
+  const x = clamp((progress - early) / (1 - early), 0, 1);
+  const smooth = (v) => v * v * (3 - 2 * v);
+  return {
+    drive: smooth(x) * (1 - smooth(recovery)),
+    load: Math.sin(Math.PI * Math.min(1, progress / (early + 0.38))),
+  };
+}
+function reaction(f, p) {
+  const h = p.impact,
+    age = h ? f.elapsed - h.at : 1;
+  const wave =
+    age >= 0 && age < 0.36
+      ? Math.sin(Math.PI * Math.min(1, age / 0.145)) * 0.48 +
+        Math.sin(Math.PI * Math.sqrt(age / 0.36)) * 0.66
+      : 0;
+  const force = wave * (h?.strength || 0);
+  const face = h?.zone === "head" ? force : 0;
+  const leg = h?.zone === "leg" ? force : 0;
+  const ribs = h?.zone === "body" ? force : 0;
+  const guard = h?.zone === "guard" ? force : 0;
+  const turn = face * (h?.k === "j" ? -0.14 : h?.k === "i" ? 0.57 : 0.45);
+  return { face, leg, ribs, guard, turn, force };
+}
+function expression(f, p) {
+  const t = f.elapsed,
+    id = p.p.i,
+    r = reaction(f, p);
+  const tired = clamp(1 - p.energy / 70, 0, 1);
+  const breath = (1 + Math.sin(t * (5.2 + 2 * tired) + id)) * 0.5;
+  const punch =
+    p.action && !["e", "u"].includes(p.action.k)
+      ? strikeMotion(p.action).drive
+      : 0;
+  const blink = Math.max(
+    0,
+    1 - Math.abs(((t + id * 0.937) % 3.56) - 2.4) / 0.073,
+  );
+  const pain = clamp(
+    r.face * 1.6 + r.ribs + r.leg * 0.36 + r.guard * 0.46,
+    0,
+    1,
+  );
+  return {
+    eye: Math.max(
+      0.055,
+      1 - Math.max(p.hp <= 0 ? 1 : 0, blink, pain) - punch * 0.3,
+    ),
+    brow: clamp(pain + punch * 0.73 + p.guard * 0.3, 0, 1),
+    mouth: clamp(
+      0.09 +
+        0.14 * breath +
+        tired * (0.2 + 0.34 * breath) +
+        pain * 0.78 +
+        punch * 0.52,
+      0,
+      1,
+    ),
+  };
+}
+function stance(f, p) {
+  const T = THREE,
+    V = (x, y, z) => new T.Vector3(x, y, z),
+    s = p.s,
+    t = f.elapsed,
+    u = p.action,
+    k = u?.k,
+    phase = u ? (u.t < u.h ? u.t / u.h : 1 - (u.t - u.h) / (u.d - u.h)) : 0,
+    motion = strikeMotion(u),
+    R = reaction(f, p),
+    technique = k === "e" || k === "u",
+    A = technique ? Math.sin(clamp(phase, 0, 1) * 1.57) : motion.drive,
+    load = !technique && !f.ground ? motion.load : 0,
+    kick = k === "l" || k === "i",
+    jab = k === "j" ? A : 0,
+    hook = k === "k" || k === "o" ? A : 0,
+    body = k === "o" ? A : 0,
+    slip = k === "e" ? A : Math.max(0, (p.slipUntil - t) / 0.17),
+    crumple = R.ribs,
+    distance = f.b.x - f.a.x,
+    shot = k === "u" ? A : 0,
+    hit = R.face,
+    high = k === "i",
+    walk = p.stride * (1 - p.legs * 0.6),
+    lateral = p.shuffle * s * (1 - p.legs * 0.5),
+    pace = Math.hypot(walk, lateral),
+    limp = p.legs * Math.max(0, Math.sin(p.steps)) * pace,
+    bounce = pace * (0.014 + 0.021 * Math.cos(p.steps * 2)),
+    roll = Math.sin(p.steps) * 0.065 * pace,
+    yaw = u && !f.ground ? shortestAngle(u.aim - f.spin) * A : 0,
+    breath = 0.017 * Math.sin(t * 5 + s) - bounce,
+    guard = +p.guard,
+    shift =
+      0.135 * (jab + hook) -
+      0.058 * load -
+      0.13 * R.guard -
+      0.22 * slip +
+      0.16 * crumple +
+      0.28 * shot -
+      0.098 * hit -
+      0.105 * (kick ? A : 0),
+    bend =
+      (u?.technique === "sweep" ? 0.13 : 0.32) * shot +
+      limp * 0.12 +
+      0.06 * guard +
+      0.23 * slip +
+      0.135 * body +
+      0.16 * crumple +
+      0.085 * R.leg +
+      0.045 * load;
+  let hip = V(
+      0.028 * walk +
+        0.05 * (jab + hook) +
+        (kick ? (high ? 0.33 : 0.105) * A : 0) -
+        0.07 * R.leg,
+      0.88 + breath - 0.5 * bend + (kick && high ? 0.105 * A : 0),
+      0.032 * lateral + roll * 0.48 + 0.06 * R.leg,
+    ),
+    chest = V(
+      0.07 + shift + 0.055 * walk,
+      1.395 + breath - bend,
+      0.04 * hook + 0.18 * slip + 0.11 * lateral + roll + 0.095 * R.turn,
+    ),
+    neck = chest.clone().add(V(0.048, 0.1, 0)),
+    head = neck
+      .clone()
+      .add(
+        V(0.015 - 0.064 * hit, 0.11 - 0.028 * crumple, 0.015 + 0.135 * R.turn),
+      ),
+    twist =
+      0.43 +
+      (k === "j" ? -0.21 : 0.34) * load -
+      0.4 * R.turn +
+      0.42 * jab -
+      1.22 * hook -
+      0.36 * guard -
+      0.97 * (kick ? A : 0) +
+      roll +
+      0.17 * lateral +
+      yaw;
+  let legs = [],
+    arms = [],
+    out =
+      f.phase === "replay"
+        ? f.visualPhase === "out"
+        : f.phase === "out" || f.phase === "result",
+    loser = out && f.w !== (p === f.a),
+    fall =
+      loser && f.method !== "Décision"
+        ? clamp((1.46 - f.delay) * 1.8, 0, 1)
+        : 0,
+    down = f.ground === -s,
+    top = f.ground === s;
+  // Coordinates use each fighter's forward axis. On the ground their roots
+  // are 66 cm apart, so a grip on the other fighter maps to 0.66 - x.
+  const level = f.level || 0,
+    dominant = f.clinch === s,
+    m = f.grip,
+    move = m ? Math.sin(Math.PI * clamp((t - m.at) / m.span, 0, 1)) : 0,
+    effort = m?.side === s ? move : 0,
+    bridge = m?.kind === "bridge" || m?.kind === "reverse" ? move : 0,
+    pin = f.lock ? 1 : 0,
+    kimura = pin && level === 1,
+    pressDown = clamp(0.58 * (hook + jab) + 0.88 * pin + 0.46 * effort, 0, 1),
+    lift = f.posture ? 1 : 0,
+    throwKnee = f.clinch && k === "k" ? A : 0;
+  if (f.clinch) {
+    const moving = dominant ? 0.065 : 0;
+    const drive = m?.kind === "throw" ? effort : 0;
+    hip = V(
+      0.025 + 0.045 * effort,
+      0.835 + breath - 0.09 * drive - 0.03 * throwKnee,
+      0,
+    );
+    chest = V(
+      0.083 + moving + 0.042 * effort - 0.057 * hit,
+      1.335 + breath - 0.24 * drive - 0.085 * crumple,
+      0.043,
+    );
+    neck = chest.clone().add(V(0.05, 0.085, 0.045));
+    head = neck.clone().add(V(0.04 - 0.04 * hit, 0.102, 0.049));
+    twist = 0.12 + 0.17 * jab - 0.25 * throwKnee - 0.22 * body + 0.23 * effort;
+  } else if (down) {
+    hip = V(0.165, 0.15 + 0.115 * bridge, 0.035 * move);
+    chest = V(-0.334, 0.159 + 0.025 * crumple + 0.025 * bridge, 0);
+    head = V(-0.546 - 0.036 * hit, 0.158 + 0.018 * guard, 0.09 * R.turn);
+    neck = V(-0.438, 0.145, 0);
+    twist = 0.17 * effort;
+  } else if (top) {
+    const x = [0.3, 0.455, 0.635][level];
+    hip = V(
+      x - 0.05 * move,
+      0.397 + 0.075 * lift + 0.07 * bridge,
+      level === 1 ? 0.065 : 0,
+    );
+    const reach = x + (1.02 - x) * 0.51 - 0.094 * lift + 0.126 * pressDown;
+    const rise = Math.sqrt(Math.max(0.019, 0.53 ** 2 - (reach - x) ** 2));
+    chest = V(
+      reach,
+      hip.y + rise + breath - 0.09 * pressDown - 0.15 * pin,
+      0.035 + 0.09 * move + (pin ? (kimura ? 0.13 : -0.17) : 0),
+    );
+    neck = chest.clone().add(V(0.072, 0.067, 0));
+    head = neck.clone().add(V(0.077 - 0.045 * hit, 0.066, 0));
+    twist = 0.08 + 0.46 * jab - 0.51 * hook + 0.19 * effort;
+  }
+  function joint(a, b, len, axis) {
+    let delta = b.clone().sub(a),
+      L = delta.length();
+    delta.normalize();
+    let dir = axis.clone().addScaledVector(delta, -axis.dot(delta)).normalize();
+    return a
+      .clone()
+      .lerp(b, 0.5)
+      .addScaledVector(
+        dir,
+        Math.sqrt(Math.max(0.001, len * len - L * L * 0.25)),
+      );
+  }
+  for (let r of [1, -1]) {
+    let front = r === 1,
+      near = front ? jab : hook,
+      phaseFoot = p.steps + (front ? 0 : Math.PI),
+      step = Math.sin(phaseFoot),
+      lift = Math.max(0, Math.cos(phaseFoot)),
+      foot = V(
+        r * 0.304 + step * walk * 0.16,
+        0.065 + lift * pace * 0.095,
+        r * 0.176 + step * lateral * 0.124 + 0.025 * roll,
+      ),
+      thigh = hip.clone().add(V(0.04 * r, 0, r * 0.105)),
+      knee;
+    if (front && !f.ground) {
+      foot.y += 0.078 * R.leg;
+      foot.x -= 0.075 * R.leg;
+      foot.z += 0.104 * R.leg;
+      foot.x += 0.078 * jab;
+    }
+    if (kick && !front) {
+      foot.lerp(
+        V(
+          clamp(distance - (high ? 0.28 : 0.31), 0.45, high ? 1.165 : 1.19),
+          high ? 1.55 : 0.55,
+          0.06,
+        ),
+        A,
+      );
+      foot.y += Math.sin(A * 3.14) * (high ? 0.18 : 0.32) + 0.26 * load;
+      foot.z -= Math.sin(A * 3.14) * 0.34 + 0.12 * load;
+    }
+    if (yaw && kick && !front) foot.applyAxisAngle(V(0, 1, 0), -yaw);
+    knee = joint(thigh, foot, 0.449, V(1, 0.22, r * 0.21 + 0.4 * lateral));
+    if (kick && !front) {
+      // Open the hip. Keep the low kick on the outside of the lead thigh.
+      const target = thigh.clone().lerp(foot, 0.51);
+      target.z -= high ? 0.055 : 0.155;
+      target.y += high ? 0.018 : 0.08;
+      knee.lerp(target, A);
+    }
+    let shoulder = chest
+        .clone()
+        .add(
+          V(r * 0.207 * Math.sin(twist), -0.007, r * 0.207 * Math.cos(twist)),
+        ),
+      hand = V(front ? 0.46 : 0.23, front ? 1.43 : 1.515, r * 0.166);
+    hand.y += breath + 0.02 * Math.sin(t * 6 + r) + r * roll * 0.6;
+    hand.z += 0.093 * lateral + roll;
+    hand.lerp(
+      V(0.246 - 0.115 * R.guard, 1.615 + 0.06 * R.guard, r * 0.09),
+      guard,
+    );
+    if ((front && k === "j") || (!front && (k === "k" || k === "o"))) {
+      hand.x -= 0.061 * load;
+      hand.z += r * 0.067 * load;
+      hand.y -= 0.07 * load;
+    }
+    hand.lerp(V(0.04, 1.32, 0.17 + r * 0.14), slip);
+    hand.lerp(
+      V(
+        clamp(distance - (body ? 0.24 : 0.298), 0.41, 1.035),
+        1.59 - 0.035 * hook - 0.434 * body,
+        r * (0.018 + 0.063 * body),
+      ),
+      near,
+    );
+    hand.z += r * Math.sin(near * Math.PI) * (front ? 0.019 : 0.226);
+    hand.lerp(
+      V(
+        Math.min(0.9, distance - 0.09),
+        u?.technique === "sweep" ? 1.14 : 0.75,
+        r * 0.19,
+      ),
+      shot,
+    );
+    hand.lerp(V(0.03, 1.21, r * 0.31), hit * 0.85);
+    if (crumple) hand.lerp(V(0.34, 1.1, r * 0.16), Math.min(1, crumple));
+    if (kick)
+      hand.lerp(V(front ? 0.18 : -0.57, front ? 1.42 : 1.02, r * 0.23), A);
+    if (yaw && (near || shot)) hand.applyAxisAngle(V(0, 1, 0), -yaw);
+    if (f.clinch) {
+      foot = V(r * 0.184 + (dominant ? -0.11 : 0.03), 0.065, r * 0.205);
+      if (!front) foot.lerp(V(-0.04, 0.65, -0.092), throwKnee);
+      knee = joint(thigh, foot, 0.447, V(1, 0.22, r * 0.36));
+      if (!front) knee.lerp(V(0.34, 1.044, -0.018), throwKnee);
+      hand = V(dominant ? 0.52 : 0.411, front ? 1.433 : 1.248, r * 0.19);
+      hand.lerp(V(0.225, 1.5, r * 0.123), guard);
+      if (front) hand.lerp(V(0.292, 1.491, -0.06), jab);
+      if (!front) hand.lerp(V(0.353, 1.12, -0.08), body);
+      hand.y -= effort * (m?.kind === "throw" ? 0.62 : 0.17);
+    }
+    if (top) {
+      const cross = level === 1 && front;
+      const spread = level === 2 || cross ? 0.275 : 0.165;
+      knee = V(hip.x + 0.153, 0.109 + 0.05 * effort, r * spread);
+      foot = V(hip.x - 0.234, 0.071, r * (spread + 0.055));
+      if (
+        m?.kind === "pass" &&
+        ((level === 0 && front) || (level === 1 && !front))
+      ) {
+        knee.z += r * move * 0.19;
+        knee.y += move * 0.17;
+        foot.z += r * move * 0.16;
+      }
+      hand = V(0.982, 0.24, r * 0.271);
+      hand.lerp(
+        V(chest.x + 0.17, chest.y + 0.148, r * 0.185),
+        Math.max(guard, lift),
+      );
+      if ((front && k === "j") || (!front && (k === "k" || k === "o"))) {
+        hand.y += motion.load * (front ? 0.48 : 0.64);
+        hand.x -= 0.28 * motion.load;
+      }
+      hand.lerp(V(body ? 0.805 : 1.165, body ? 0.324 : 0.316, r * 0.05), near);
+      if (pin)
+        hand = kimura
+          ? V(front ? 0.93 : 0.822, 0.303, front ? 0.36 : 0.27)
+          : V(1.134, front ? 0.138 : 0.28, front ? -0.097 : 0.073);
+    }
+    if (down) {
+      const trapped = level === 0 || (level === 1 && !front);
+      knee = V(0.408, 0.49, r * 0.246);
+      foot = V(0.76, 0.067, r * 0.212);
+      if (trapped) {
+        knee = V(0.086, 0.46, r * 0.297);
+        foot = V(0.462, 0.536 + r * 0.04, -r * 0.037);
+      }
+      if (level === 1) {
+        knee = V(0.3, front ? 0.351 : 0.465, front ? 0.31 : 0.022);
+        foot = V(0.649, front ? 0.19 : 0.27, front ? 0.071 : 0.28);
+      }
+      if (bridge) knee.z += r * 0.09 * bridge;
+      hand = V(-0.136, 0.562, r * 0.174);
+      hand.lerp(V(-0.484, 0.336, r * 0.104), guard);
+      hand.lerp(V(-0.226, body ? 0.576 : 0.812, r * 0.078), near);
+      if (pin) {
+        if (kimura && !front) hand = V(-0.257, 0.302, -0.362);
+        else if (!kimura && front) hand = V(-0.601, 0.272, -0.068);
+        else hand = V(-0.428, 0.423 + 0.05 * Math.sin(t * 19), r * 0.158);
+      }
+    }
+    if (out && !loser && !f.ground)
+      hand.lerp(V(0.08, 2.095, r * 0.39), clamp(1.32 - f.delay, 0, 1));
+    let elbow = joint(
+      shoulder,
+      hand,
+      0.35,
+      V(-0.36, -1 + (!front ? hook * 0.85 : 0), r * (0.45 + hook)),
+    );
+    if (down && kimura && !front) elbow = V(-0.473, 0.165, -0.401);
+    if (top && pin && !kimura && front) elbow = V(1.226, 0.154, 0.174);
+    legs.push({ thigh, knee, foot, r });
+    arms.push({ shoulder, elbow, hand, r });
+  }
+  const points = [
+    hip,
+    chest,
+    neck,
+    head,
+    ...legs.flatMap((l) => [l.thigh, l.knee, l.foot]),
+    ...arms.flatMap((l) => [l.shoulder, l.elbow, l.hand]),
+  ];
+  for (let a of points) {
+    if (fall && !f.ground) {
+      let alpha = fall * 1.52,
+        xx = a.x,
+        yy = a.y - 0.12;
+      a.x = xx * Math.cos(alpha) - yy * Math.sin(alpha);
+      a.y = Math.max(0.08, 0.12 + xx * Math.sin(alpha) + yy * Math.cos(alpha));
+    }
+    a.x = p.x + a.x * s;
+    a.z *= s;
+  }
+  const tilt = down
+    ? 1.4
+    : top
+      ? -0.94 - 0.29 * pin
+      : fall * 1.5 - 0.14 + hit * 0.32 - 0.34 * crumple - 0.28 * slip;
+  return {
+    hip,
+    chest,
+    neck,
+    head,
+    legs,
+    arms,
+    twist,
+    turn: R.turn,
+    pivot: kick ? A : 0,
+    fall,
+    down,
+    top,
+    s,
+    tilt,
+  };
+}
+const skinColors = [
+  0xc17b50, 0x75412b, 0xd19361, 0xe3a67e, 0xc88961, 0x9f613d, 0x754331,
+  0xdd9c76, 0xb77246, 0xd39571, 0xbb744b, 0x643423, 0xdc9871, 0x84472d,
+  0xe3ab7e, 0xe8a984,
+];
+function buildArena(f) {
+  const T = THREE,
+    renderer = makeRenderer(),
+    scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(33, 1, 0.05, 60);
+  view.replaceChildren(renderer.domElement);
+  const vec = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z),
+    Y = vec(0, 1, 0),
+    axis = vec(),
+    q = new T.Quaternion(),
+    mats = [],
+    textures = [];
+  const mat = (color, spec = 0x1b1716, shine = 28) =>
+      new T.MeshPhongMaterial({
+        color,
+        specular: spec,
+        shininess: shine,
+        side: T.DoubleSide,
+      }),
+    basic = (color, extra = {}) => new T.MeshBasicMaterial({ color, ...extra }),
+    ballGeo = new T.SphereGeometry(1, 18, 14),
+    boxGeo = new T.BoxGeometry(1, 1, 1),
+    planeGeo = new T.PlaneGeometry(1, 1);
+  function mesh(parent, g, m, x = 0, y = 0, z = 0, w = 1, h = 1, d = 1) {
+    let o = new T.Mesh(g, m);
+    o.position.set(x, y, z);
+    o.scale.set(w, h, d);
+    parent.add(o);
+    return o;
+  }
+  const ball = (parent, m, ...a) => mesh(parent, ballGeo, m, ...a),
+    box = (parent, m, ...a) => mesh(parent, boxGeo, m, ...a);
+  function group(parent) {
+    let o = new T.Group();
+    parent.add(o);
+    return o;
+  }
+  function path(profile, sides = 22) {
+    let v = [],
+      tri = [],
+      uv = [];
+    profile.forEach(([y, x, z = x, dx = 0], j) => {
+      for (let i = 0; i <= sides; i++) {
+        let a = (2 * Math.PI * i) / sides;
+        v.push(x * Math.cos(a) + dx, y, z * Math.sin(a));
+        uv.push(i / sides, j / (profile.length - 1));
+        if (j && i) {
+          let l = j * (sides + 1) + i;
+          tri.push(l - sides - 2, l - 1, l, l - sides - 2, l, l - sides - 1);
+        }
+      }
+    });
+    let g = new T.BufferGeometry();
+    g.setAttribute("position", new T.Float32BufferAttribute(v, 3));
+    g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+    g.setIndex(tri);
+    g.computeVertexNormals();
+    return g;
+  }
+  function part(parent, m, p) {
+    return mesh(parent, path(p), m);
+  }
+  function link(o, a, b) {
+    o.position.copy(a);
+    axis.subVectors(b, a);
+    o.scale.y = axis.length();
+    o.quaternion.setFromUnitVectors(Y, axis.normalize());
+  }
+  function tex(w, h, paint) {
+    let c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    paint(c.getContext("2d"), w, h);
+    let t = new T.CanvasTexture(c);
+    t.colorSpace = T.SRGBColorSpace;
+    t.anisotropy = Math.min(8, renderer.capabilities?.getMaxAnisotropy() || 1);
+    textures.push(t);
+    return t;
+  }
+  const ink = mat(0x141519),
+    white = basic(0xe4e5e6),
+    ground = tex(1536, 1536, (g, w, h) => {
+      let r = g.createRadialGradient(768, 768, 150, 768, 768, 840);
+      r.addColorStop(0, "#e1e3e4");
+      r.addColorStop(1, "#737983");
+      g.fillStyle = r;
+      g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 60000; i++) {
+        g.fillStyle = "rgba(20,25,30," + Math.random() * 0.065 + ")";
+        g.fillRect(rand(w), rand(h), 3, 2);
+      }
+      g.translate(768, 768);
+      g.textAlign = "center";
+      g.fillStyle = "#24282b";
+      g.save();
+      g.transform(1, 0, -0.17, 1, 0, 0);
+      g.font = "150px OS";
+      g.fillText("BREAKPOINT", 0, 55, 820);
+      g.restore();
+      g.font = "44px OS";
+      g.fillText("C V G    /    M M A", 0, 134);
+      g.strokeStyle = "#282c30";
+      g.lineWidth = 7;
+      g.beginPath();
+      for (let i = 0; i < 8; i++) {
+        let a = ((i + 0.5) * Math.PI) / 4;
+        g.lineTo(655 * Math.cos(a), 655 * Math.sin(a));
+      }
+      g.closePath();
+      g.stroke();
+      for (let i = 0; i < 4; i++) {
+        g.rotate(Math.PI / 2);
+        g.fillStyle = "#202326";
+        g.font = "68px BC";
+        g.fillText(f.o.n.toUpperCase(), 0, 510, 550);
+        g.fillStyle = i % 2 ? "#118daf" : "#b0c500";
+        g.fillRect(-170, 530, 340, 9);
+      }
+    });
+  const floor = mesh(
+    scene,
+    new T.CircleGeometry(4.4, 8, Math.PI / 8),
+    basic(0xffffff, { map: ground }),
+  );
+  floor.rotation.x = -Math.PI / 2;
+  const fence = tex(64, 64, (g) => {
+    g.strokeStyle = "#15171c";
+    g.lineWidth = 5;
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.lineTo(64, 64);
+    g.moveTo(0, 64);
+    g.lineTo(64, 0);
+    g.stroke();
+  });
+  fence.wrapS = fence.wrapT = T.RepeatWrapping;
+  fence.repeat.set(28, 16);
+  const net = basic(0xffffff, {
+      map: fence,
+      transparent: true,
+      opacity: 0.66,
+      side: T.DoubleSide,
+      depthWrite: false,
+    }),
+    postMat = basic(0xffffff, {
+      map: tex(1024, 64, (g) => {
+        g.fillStyle = "#121318";
+        g.fillRect(0, 0, 1024, 64);
+        g.fillStyle = "#efefef";
+        g.font = "42px BC";
+        g.textAlign = "center";
+        g.fillText(f.o.n.toUpperCase(), 512, 47, 780);
+        g.fillStyle = "#cdff00";
+        g.fillText("///", 68, 46);
+        g.fillText("///", 956, 46);
+      }),
+    });
+  const walls = [];
+  for (let i = 0; i < 8; i++) {
+    let a = (Math.PI * i) / 4,
+      w = group(scene);
+    walls.push(w);
+    w.rotation.y = a;
+    w.position.set(-Math.sin(a) * 4.06, 0, -Math.cos(a) * 4.06);
+    mesh(w, planeGeo, net, 0, 1, 0, 3.38, 1.93);
+    box(w, ink, 0, 1.97, 0, 3.42, 0.106, 0.114);
+    mesh(w, planeGeo, postMat, 0, 1.971, 0.059, 3.38, 0.107);
+    box(w, ink, 0, 0.07, 0, 3.42, 0.14, 0.12);
+    box(w, ink, 1.678, 1, 0, 0.18, 2.05, 0.17);
+    let post = mesh(w, planeGeo, postMat, 1.675, 1, 0.09, 1.9, 0.15);
+    post.rotation.z = 1.57;
+  }
+  const shade = tex(128, 128, (g) => {
+    let grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    grad.addColorStop(0, "#080914cc");
+    grad.addColorStop(1, "#08091400");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 128, 128);
+  });
+  function shadow(w, h, o) {
+    let sh = mesh(
+      scene,
+      planeGeo,
+      basic(0xffffff, {
+        map: shade,
+        transparent: true,
+        opacity: o,
+        depthWrite: false,
+      }),
+      0,
+      0.01,
+      0,
+      w,
+      h,
+    );
+    sh.rotation.x = -Math.PI / 2;
+    return sh;
+  }
+  scene.add(new T.HemisphereLight(0xfffaff, 0x79849b, 0.92));
+  for (let [x, y, z, col, p] of [
+    [-3, 6, 3, 0xffeee0, 1.87],
+    [1, 3, -4, 0xb7deff, 3.7],
+    [4, 2, 2, 0xffeadf, 0.75],
+  ]) {
+    let light = new T.DirectionalLight(col, p);
+    light.position.set(x, y, z);
+    scene.add(light);
+  }
+  // Tint only the impacted patch of skin, following its local coordinates.
+  function bruise(mesh, key, center, radius, updates) {
+    const geometry = mesh.geometry,
+      pos = geometry.getAttribute("position");
+    let weights = [],
+      colors = new T.BufferAttribute(new Float32Array(pos.count * 3), 3);
+    for (let i = 0; i < pos.count; i++) {
+      const d =
+        ((pos.getX(i) - center[0]) / radius[0]) ** 2 +
+        ((pos.getY(i) - center[1]) / radius[1]) ** 2 +
+        ((pos.getZ(i) - center[2]) / radius[2]) ** 2;
+      weights.push(Math.exp(-d));
+    }
+    geometry.setAttribute("color", colors);
+    mesh.material = mesh.material.clone();
+    mesh.material.vertexColors = true;
+    let lastDamage = -1;
+    updates.push((p) => {
+      if (p[key] === lastDamage) return;
+      lastDamage = p[key];
+      const intensity = 1 - Math.exp(-p[key] / 18);
+      for (let i = 0; i < pos.count; i++) {
+        const w = weights[i] * intensity;
+        colors.setXYZ(i, 1 - 0.49 * w, 1 - 0.94 * w, 1 - 0.23 * w);
+      }
+      colors.needsUpdate = true;
+    });
+  }
+  // One strip of skin from the deltoid to the glove, or thigh to ankle.
+  // Transport the cross-section down the limb without twisting at the joint.
+  function sleeve(isArm, skin, mass, front, s, updates) {
+    const profile = isArm
+      ? [
+          [-0.28, 0.008],
+          [-0.23, 0.052],
+          [-0.14, 0.079],
+          [0, 0.094],
+          [0.12, 0.096],
+          [0.26, 0.084],
+          [0.37, 0.078],
+          [0.52, 0.081],
+          [0.63, 0.076],
+          [0.77, 0.06],
+          [0.87, 0.052],
+          [0.955, 0.054],
+          [1, 0.055],
+          [1.045, 0.056],
+          [1.12, 0.061],
+          [1.24, 0.066],
+          [1.38, 0.059],
+          [1.55, 0.049],
+          [1.74, 0.041],
+          [1.89, 0.038],
+          [2, 0.037],
+        ]
+      : [
+          [0.25, 0.102],
+          [0.42, 0.111],
+          [0.54, 0.105],
+          [0.67, 0.099],
+          [0.77, 0.088],
+          [0.87, 0.071],
+          [0.95, 0.067],
+          [1, 0.067],
+          [1.04, 0.065],
+          [1.12, 0.06],
+          [1.26, 0.068],
+          [1.36, 0.072],
+          [1.51, 0.058],
+          [1.68, 0.041],
+          [1.86, 0.034],
+          [1.95, 0.04],
+          [2.05, 0.037],
+        ];
+    const sides = [10, 16, 22][data.quality],
+      g = path(profile, sides),
+      obj = mesh(scene, g, skin);
+    obj.frustumCulled = false;
+    obj.name = isArm ? "armSurface" : "legSurface";
+    if (!isArm && front)
+      bruise(
+        obj,
+        "legDamage",
+        [0.029, 0.77, s * 0.078],
+        [0.093, 0.17, 0.081],
+        updates,
+      );
+    const pos = g.attributes.position,
+      rest = pos.array.slice();
+    pos.setUsage(T.DynamicDrawUsage);
+    const first = vec(),
+      second = vec(),
+      center = vec(),
+      x = vec(),
+      z = vec(),
+      base = vec(),
+      rot = new T.Quaternion(),
+      bend = new T.Quaternion();
+    return (a, b, c, angle) => {
+      first.subVectors(b, a).normalize();
+      second.subVectors(c, b).normalize();
+      base.set(-Math.sin(angle), 0, Math.cos(angle));
+      if (Math.abs(base.dot(first)) > 0.96)
+        base.set(Math.cos(angle), 0, Math.sin(angle));
+      base.addScaledVector(first, -first.dot(base)).normalize();
+      bend.setFromUnitVectors(first, second);
+      const flex = 1 - first.dot(second);
+      for (let j = 0; j < profile.length; j++) {
+        const h = profile[j][0];
+        const w = clamp((h - 0.8) / 0.4, 0, 1);
+        rot.identity().slerp(bend, w * w * (3 - 2 * w));
+        x.crossVectors(first, base).applyQuaternion(rot);
+        z.copy(base).applyQuaternion(rot);
+        if (h <= 1) center.copy(a).lerp(b, h);
+        else center.copy(b).lerp(c, h - 1);
+        const shaping = isArm
+          ? 1 + 0.12 * Math.exp(-(((h - 0.49) / 0.19) ** 2)) * flex
+          : 1;
+        const fold = 1 - 0.11 * flex * Math.max(0, 1 - Math.abs(1 - h) * 6);
+        for (let i = 0; i <= sides; i++) {
+          const index = j * (sides + 1) + i;
+          const dx = rest[index * 3] * mass * shaping * fold,
+            dz = rest[index * 3 + 2] * mass;
+          pos.setXYZ(
+            index,
+            center.x + dx * x.x + dz * z.x,
+            center.y + dx * x.y + dz * z.y,
+            center.z + dx * x.z + dz * z.z,
+          );
+        }
+      }
+      pos.needsUpdate = true;
+      g.computeVertexNormals();
+      weldSeam(g, sides);
+    };
+  }
+  function weldSeam(g, sides) {
+    const n = g.attributes.normal,
+      v = vec(),
+      end = vec();
+    for (let i = 0; i < n.count; i += sides + 1) {
+      v.fromBufferAttribute(n, i)
+        .add(end.fromBufferAttribute(n, i + sides))
+        .normalize();
+      n.setXYZ(i, v.x, v.y, v.z);
+      n.setXYZ(i + sides, v.x, v.y, v.z);
+    }
+  }
+  // Ballistic droplets are sampled from the hit time, so seeking is reversible.
+  function makeSpray() {
+    const drops = [],
+      geo = new T.SphereGeometry(1, 5, 4);
+    const glint = basic(0xe4f6ff);
+    for (let i = 0; i < [5, 13, 20][data.quality]; i++) {
+      const drop = mesh(scene, geo, glint);
+      drop.name = "sweat";
+      drops.push(drop);
+    }
+    return (p) => {
+      const h = p.impact,
+        t = h ? f.elapsed - h.at : 1;
+      const active = h?.zone === "head" && !h.ground && t > 0 && t < 0.31;
+      for (let i = 0; i < drops.length; i++) {
+        const droplet = drops[i];
+        droplet.visible = active && i < drops.length * h.strength;
+        if (!droplet.visible) continue;
+        const phi = i * 2.39996 + h.at * 0.49;
+        const dx =
+          p.s * (0.175 - t * (1.3 + Math.sin(phi * 4) * 0.73) * h.strength);
+        const dz = p.s * (0.041 + t * (0.43 + 0.98 * Math.sin(phi)));
+        const y =
+          1.61 +
+          0.05 * Math.cos(phi) +
+          t * (0.89 + 0.87 * Math.cos(phi)) -
+          4.9 * t * t;
+        const ca = Math.cos(h.angle),
+          sa = Math.sin(h.angle);
+        droplet.position.set(
+          h.x + dx * ca - dz * sa,
+          y,
+          h.z + dx * sa + dz * ca,
+        );
+        const radius = (0.004 + (0.003 * (i % 3)) / 2) * (1 - t / 0.31);
+        droplet.scale.set(radius, radius * 0.78, radius);
+      }
+    };
+  }
+  function model(p) {
+    let id = p.p.i,
+      female = id >= 12,
+      skin = mat(skinColors[id], 0x38302c, 27),
+      hair = mat(
+        [3, 15].includes(id) ? 0x9b683c : id === 7 ? 0x733923 : 0x1d1513,
+      ),
+      dark = mat(0x251712),
+      trim = mat(p.s === 1 ? 0xc2f006 : 0x0ab5ed),
+      cloth = mat(p.s === 1 ? 0x191b22 : 0x134372),
+      glove = mat(0x101217, 0x585558, 23);
+    let body = group(scene),
+      head = group(scene),
+      hips = group(scene),
+      sh = shadow(1.7, 0.78, 0.71),
+      limbs = [],
+      updates = [];
+    const spray = makeSpray();
+    const build = clamp(
+      0.91 + weight * 0.026 + (p.p.style === 2 ? 0.05 : 0),
+      0.9,
+      1.14,
+    );
+    // One continuous surface for the ribs, chest and abdominal wall.
+    const profile = [
+      [0.015, 0.079, 0.098],
+      [0.17, 0.102, 0.144],
+      [0.39, 0.11, 0.153],
+      [0.58, 0.121, 0.181],
+      [0.78, 0.136, 0.214],
+      [0.94, 0.114, 0.222],
+      [1.02, 0.105, 0.177],
+      [1.09, 0.088, 0.09],
+      [1.25, 0.076, 0.069],
+    ];
+    const rings = [profile[0]];
+    const steps = data.quality === 0 ? 3 : 6;
+    for (let i = 1; i < profile.length; i++)
+      for (let j = 1; j <= steps; j++) {
+        const row = profile[i].map(
+          (v, k) => profile[i - 1][k] + ((v - profile[i - 1][k]) * j) / steps,
+        );
+        rings.push(row);
+      }
+    const sides = data.quality === 0 ? 28 : 48;
+    const torso = mesh(body, path(rings, sides), skin);
+    const pos = torso.geometry.getAttribute("position");
+    const bell = (v, width) => Math.exp(-((v / width) ** 2));
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i),
+        y = pos.getY(i),
+        z = Math.abs(pos.getZ(i));
+      if (x <= 0) continue;
+      let depth = 0;
+      if (!female) {
+        depth += 0.032 * bell(y - 0.815, 0.15) * bell(z - 0.091, 0.08);
+        for (let j = 0; j < 3; j++)
+          depth +=
+            0.016 * bell(y - 0.593 + 0.134 * j, 0.084) * bell(z - 0.046, 0.041);
+      }
+      depth += 0.008 * bell(y - 0.44, 0.24) * bell(z - 0.118, 0.036);
+      pos.setX(i, x + depth * Math.min(1, x / 0.04));
+    }
+    torso.geometry.computeVertexNormals();
+    bruise(
+      torso,
+      "bodyDamage",
+      [0.07, 0.43, p.s * 0.125],
+      [0.12, 0.175, 0.115],
+      updates,
+    );
+    body.scale.x = build;
+    body.scale.z = (female ? 0.86 : 1) * build;
+    hips.scale.z = build;
+    // A continuous trapezius, collarbone and back, without overlapping caps.
+    const rib = torso.geometry.attributes.position;
+    for (let i = 0; i < rib.count; i++) {
+      const x = rib.getX(i),
+        y = rib.getY(i),
+        z = Math.abs(rib.getZ(i));
+      const trap = bell(y - 1.026 + z * 0.35, 0.112) * bell(z - 0.105, 0.095);
+      const lat = bell(y - 0.72, 0.245) * bell(z - 0.125, 0.075);
+      const groove = bell(z, 0.021) * bell(y - 0.66, 0.34);
+      const depth =
+        x < 0
+          ? -0.028 * trap - 0.033 * lat + 0.014 * groove
+          : 0.012 * bell(y - 0.975 + z * 0.15, 0.032) * bell(z - 0.087, 0.066);
+      rib.setX(i, x + depth * clamp(Math.abs(x) / 0.04, 0, 1));
+    }
+    torso.geometry.computeVertexNormals();
+    weldSeam(torso.geometry, sides);
+    part(hips, cloth, [
+      [-0.155, 0.075, 0.137],
+      [-0.117, 0.126, 0.184],
+      [0.04, 0.138, 0.178],
+      [0.096, 0.131, 0.17],
+    ]);
+    part(hips, ink, [
+      [0.048, 0.14, 0.181],
+      [0.099, 0.135, 0.174],
+    ]);
+    part(hips, trim, [
+      [0.084, 0.14, 0.178],
+      [0.094, 0.138, 0.177],
+    ]);
+    if (female)
+      part(body, cloth, [
+        [0.53, 0.129, 0.19],
+        [0.71, 0.168, 0.218, 0.019],
+        [0.88, 0.153, 0.213, 0.015],
+        [0.98, 0.119, 0.23],
+      ]);
+    if (female)
+      for (const r of [1, -1])
+        box(body, cloth, 0.064, 0.99, r * 0.133, 0.12, 0.14, 0.048);
+    const jaw = 0.91 + (id % 5) * 0.043,
+      cheek = 0.975 + (id % 3) * 0.026;
+    const face = mesh(
+      head,
+      path(
+        [
+          [-0.125, 0.008, 0.021, 0.065],
+          [-0.117, 0.042, 0.042, 0.047],
+          [-0.097, 0.07, 0.069 * jaw, 0.025],
+          [-0.082, 0.083, 0.078 * jaw, 0.016],
+          [-0.064, 0.096, 0.082 * jaw, 0.009],
+          [-0.041, 0.101, 0.087 * cheek, 0.004],
+          [-0.018, 0.107, 0.094 * cheek, 0.001],
+          [-0.006, 0.108, 0.094, 0.001],
+          [0.009, 0.101, 0.09, 0],
+          [0.023, 0.109, 0.094, -0.002],
+          [0.047, 0.107, 0.094, -0.005],
+          [0.077, 0.098, 0.087, -0.006],
+          [0.103, 0.078, 0.074, -0.008],
+          [0.124, 0.05, 0.052, -0.011],
+          [0.134, 0, 0],
+        ],
+        30,
+      ),
+      skin,
+    );
+    weldSeam(face.geometry, 30);
+    bruise(
+      face,
+      "headDamage",
+      [0.077, -0.009, 0.065 * p.s],
+      [0.07, 0.045, 0.06],
+      updates,
+    );
+    const swelling = ball(
+      head,
+      mat(skinColors[id]),
+      0.083,
+      -0.012,
+      0.056 * p.s,
+      0.013,
+      0.011,
+      0.022,
+    );
+    const normal = new T.Color(skinColors[id]),
+      purple = new T.Color(0x632837);
+    updates.push((p) => {
+      let t = clamp((p.headDamage - 9) / 45, 0, 1);
+      swelling.visible = t > 0;
+      swelling.scale.set(
+        0.013 + 0.009 * t,
+        0.008 + 0.012 * t,
+        0.02 + 0.011 * t,
+      );
+      swelling.material.color.copy(normal).lerp(purple, 0.83 * t);
+    });
+    const lip = mat(
+      new T.Color(skinColors[id]).multiply(new T.Color(0xe99592)),
+      0x211d1e,
+    );
+    const mouth = ball(head, dark, 0.103, -0.061, 0, 0.008, 0.005, 0.03),
+      lower = ball(head, lip, 0.102, -0.068, 0, 0.008, 0.005, 0.027),
+      gum = ball(head, white, 0.11, -0.061, 0, 0.002, 0.0025, 0.022);
+    mouth.name = "mouth";
+    const beard = [0, 1, 3, 4, 7, 11].includes(id);
+    const chin = beard
+      ? part(head, hair, [
+          [-0.134, 0.038, 0.036, 0.05],
+          [-0.113, 0.073, 0.072 * jaw, 0.026],
+          [-0.085, 0.081, 0.084 * jaw, 0.018],
+          [-0.071, 0.09, 0.087 * jaw, 0.009],
+          [-0.051, 0.084, 0.09, 0.004],
+          [-0.033, 0.033, 0.095, -0.019],
+        ])
+      : null;
+    updates.push((p, e) => {
+      mouth.scale.y = 0.002 + e.mouth * 0.012;
+      mouth.position.y = -0.06 - 0.007 * e.mouth;
+      gum.visible = e.mouth > 0.42;
+      lower.position.y = -0.066 - 0.017 * e.mouth;
+      if (chin) chin.position.y = -0.012 * e.mouth;
+    });
+    part(head, skin, [
+      [-0.038, 0.008, 0.012, 0.111],
+      [-0.028, 0.02, 0.019, 0.114],
+      [-0.019, 0.018, 0.014, 0.114],
+      [0.012, 0.01, 0.011, 0.104],
+      [0.027, 0.007, 0.012, 0.099],
+    ]);
+    const bone = mat(0xc8bcb0);
+    for (const r of [-1, 1]) {
+      ball(head, skin, 0.111, -0.029, r * 0.014, 0.012, 0.009, 0.009);
+      ball(head, dark, 0.119, -0.035, r * 0.012, 0.005, 0.002, 0.004);
+      ball(
+        head,
+        skin,
+        -0.021,
+        -0.017,
+        0.091 * r,
+        0.02,
+        0.035,
+        0.013,
+      ).rotation.z = -0.28;
+      ball(head, lip, -0.018, -0.015, 0.101 * r, 0.011, 0.021, 0.003);
+      ball(head, skin, -0.016, -0.022, 0.103 * r, 0.007, 0.013, 0.003);
+      const eye = group(head);
+      eye.name = "eye";
+      eye.position.set(0.092, 0.007, r * 0.04);
+      eye.rotation.y = -r * 0.32;
+      ball(eye, bone, 0, 0, 0, 0.007, 0.006, 0.019);
+      ball(eye, dark, 0.006, 0, -0.002 * r, 0.0035, 0.006, 0.007);
+      ball(eye, white, 0.009, 0.002, 0, 0.001, 0.0015, 0.0015);
+      const brow = ball(
+        head,
+        hair,
+        0.095,
+        0.024,
+        r * 0.043,
+        0.008,
+        0.0065,
+        0.033,
+      );
+      brow.rotation.order = "YXZ";
+      brow.rotation.y = -r * 0.42;
+      updates.push((p, e) => {
+        eye.scale.y =
+          e.eye * (1 - (p.s === r ? Math.min(0.72, p.headDamage / 106) : 0));
+        brow.position.y = 0.024 - 0.009 * e.brow;
+        brow.rotation.x = -r * (0.11 + 0.22 * e.brow);
+      });
+      if (beard)
+        ball(
+          head,
+          hair,
+          0.104,
+          -0.051,
+          r * 0.018,
+          0.009,
+          0.008,
+          0.022,
+        ).rotation.x = 0.19 * r;
+    }
+    if (![5, 9, 11].includes(id)) {
+      const curly = [0, 2, 4, 7, 8, 10].includes(id);
+      const cap = mesh(
+        head,
+        path(
+          [
+            [0.005, 0.11, 0.097, -0.002],
+            [0.033, 0.115, 0.099, -0.004],
+            [0.062, 0.115, 0.1, -0.005],
+            [0.093, 0.106, 0.095, -0.005],
+            [0.118, 0.091, 0.082, -0.007],
+            [0.139, 0.061, 0.061, -0.007],
+            [0.148, 0, 0],
+          ],
+          32,
+        ),
+        hair,
+      );
+      const capPos = cap.geometry.attributes.position;
+      for (let j = 0; j < capPos.count; j++) {
+        const x = capPos.getX(j),
+          y = capPos.getY(j),
+          z = capPos.getZ(j);
+        const line = clamp(1 - y / 0.125, 0, 1);
+        const height = curly
+          ? 0.014 + 0.006 * Math.sin(x * 193) * Math.cos(157 * z)
+          : 0;
+        const tilt = 0.56 * x;
+        capPos.setY(j, y + height * (1 - line) + line * tilt);
+        if (tilt < 0)
+          capPos.setX(j, x + (Math.min(0, y - 0.042) * 0.46 * tilt) / 0.064);
+      }
+      cap.geometry.computeVertexNormals();
+      weldSeam(cap.geometry, 32);
+      if (curly)
+        for (let h = 0; h < 19; h++) {
+          const theta = h * 2.4,
+            radius = 0.082 * Math.sqrt(h / 19);
+          ball(
+            head,
+            hair,
+            radius * Math.cos(theta),
+            0.146 - 4 * radius * radius + 0.005 * Math.sin(h * 2.7),
+            0.86 * radius * Math.sin(theta),
+            0.032,
+            0.025,
+            0.027,
+          );
+        }
+      if (female) ball(head, hair, -0.105, 0.112, 0, 0.067, 0.069, 0.069);
+    }
+    for (let r of [1, -1]) {
+      const mass = build * (female ? 0.88 : 1);
+      const hand = group(scene),
+        leg = group(scene),
+        foot = group(scene);
+      const armSurface = sleeve(true, skin, mass, r === 1, p.s, updates),
+        legSurface = sleeve(false, skin, mass, r === 1, p.s, updates);
+      leg.scale.x = leg.scale.z = mass;
+      part(leg, cloth, [
+        [-0.14, 0.093],
+        [0.05, 0.113],
+        [0.3, 0.127],
+        [0.55, 0.115],
+        [0.62, 0.116],
+      ]);
+      part(leg, trim, [
+        [0.567, 0.118],
+        [0.61, 0.119],
+      ]);
+      // Two angled stripes along the outside seam.
+      for (const y of [0.27, 0.38]) {
+        const stripe = box(leg, trim, 0, y, 0.124 * r, 0.117, 0.055, 0.009);
+        stripe.rotation.z = -0.42;
+      }
+      part(hand, glove, [
+        [-0.072, 0.053],
+        [0.004, 0.073],
+        [0.072, 0.057],
+        [0.084, 0.015],
+      ]);
+      ball(hand, glove, 0, 0, 0.021, 0.083, 0.086, 0.061);
+      ball(hand, skin, 0.031, 0.029, -0.035, 0.037, 0.051, 0.035);
+      part(hand, trim, [
+        [-0.043, 0.066],
+        [-0.036, 0.068],
+      ]);
+      part(hand, ink, [
+        [-0.142, 0.047],
+        [-0.13, 0.048],
+      ]);
+      part(hand, trim, [
+        [-0.132, 0.047],
+        [-0.072, 0.053],
+      ]);
+      part(hand, ink, [
+        [-0.091, 0.055],
+        [-0.069, 0.055],
+      ]);
+      // Flat sole, arched instep and rounded toe line.
+      part(foot, skin, [
+        [-0.064, 0.11, 0.041, 0.058],
+        [-0.056, 0.128, 0.051, 0.062],
+        [-0.034, 0.132, 0.056, 0.061],
+        [-0.014, 0.126, 0.053, 0.058],
+        [0.006, 0.083, 0.047, 0.023],
+        [0.036, 0.051, 0.041, 0.002],
+        [0.064, 0.033, 0.032, 0],
+      ]);
+      for (let j = 0; j < 5; j++)
+        ball(
+          foot,
+          skin,
+          0.177 - j * j * 0.0017,
+          -0.042,
+          (j - 2) * 0.019 * r,
+          0.033 - j * 0.002,
+          0.021 - j * 0.001,
+          0.014 - j * 0.001,
+        );
+      part(foot, ink, [
+        [0.043, 0.045],
+        [0.058, 0.044],
+        [0.083, 0.042],
+      ]);
+      part(foot, trim, [
+        [0.06, 0.045],
+        [0.069, 0.044],
+      ]);
+      // Padded knuckles, exposed fingertips and thumb.
+      ball(hand, glove, 0.048, 0.008, -0.026, 0.041, 0.056, 0.039).rotation.z =
+        0.41;
+      part(hand, ink, [
+        [-0.119, 0.05],
+        [-0.102, 0.053],
+      ]);
+      for (let i = 0; i < 4; i++)
+        ball(hand, glove, 0.041 - i * 0.026, 0.055, 0.033, 0.021, 0.031, 0.037);
+      limbs.push({
+        armSurface,
+        legSurface,
+        hand,
+        leg,
+        foot,
+        sh: shadow(0.56, 0.26, 0.88),
+      });
+    }
+    return function update() {
+      let P = pose(f, p),
+        { s, hip, chest } = P;
+      const features = expression(f, p);
+      for (const apply of updates) apply(p, features);
+      sh.position.x = hip.x + (chest.x - hip.x) * 0.45;
+      sh.position.z = hip.z + (chest.z - hip.z) * 0.45;
+      sh.material.opacity = clamp(0.9 - hip.y * 0.27, 0.34, 0.91);
+      hips.position.copy(hip);
+      const facing = (s === 1 ? 0 : Math.PI) - f.spin;
+      hips.rotation.set(
+        0,
+        facing - 0.09 * p.shuffle * s,
+        P.down ? Math.PI / 2 : P.top ? -0.24 : 0,
+        "YZX",
+      );
+      link(body, hip, chest);
+      body.rotateY(facing + P.twist);
+      head.position.copy(P.head);
+      spray(p);
+      head.rotation.set(0, facing + P.turn, P.tilt, "YZX");
+      limbs.forEach((l, i) => {
+        let { shoulder, elbow, hand } = P.arms[i],
+          { thigh, knee, foot } = P.legs[i];
+        l.armSurface(shoulder, elbow, hand, f.spin);
+        l.legSurface(thigh, knee, foot, f.spin);
+        link(l.leg, thigh, knee);
+        l.leg.rotateY(facing);
+        l.hand.position.copy(hand);
+        l.hand.quaternion.setFromUnitVectors(
+          Y,
+          axis.subVectors(hand, elbow).normalize(),
+        );
+        l.hand.rotateY(facing);
+        l.foot.position.copy(foot);
+        l.foot.rotation.set(
+          0,
+          facing +
+            (i ? 0.65 * (1 - P.pivot) : -0.1 - 1.6 * P.pivot) -
+            p.shuffle * s * 0.24,
+          P.top ? -1.1 : P.down ? 0.65 : i ? -0.08 * P.pivot : 0,
+          "YZX",
+        );
+        l.sh.position.set(foot.x, 0.011, foot.z);
+        l.sh.material.opacity = Math.max(0, 1.05 - foot.y * 3);
+      });
+    };
+  }
+  scene.userData.exclude = scene.children.length;
+  let models = [model(f.a), model(f.b)],
+    width,
+    height,
+    zoom = 4.55,
+    camX = 0,
+    camZ = 0,
+    previousTime = -1;
+  return {
+    draw() {
+      if (width !== view.clientWidth || height !== view.clientHeight) {
+        width = view.clientWidth;
+        height = view.clientHeight;
+        camera.aspect = width / height;
+        camera.updateProjectionMatrix();
+        renderer.setPixelRatio(
+          Math.min(window.devicePixelRatio, [0.85, 1.4, 2][data.quality]),
+        );
+        renderer.setSize(width, height, false);
+      }
+      models.forEach((fn) => fn());
+      let mid = (f.a.x + f.b.x) / 2,
+        midZ = (f.a.z + f.b.z) / 2,
+        d = spacing(f),
+        small = camera.aspect < 0.82;
+      const blend = transition(f),
+        ground =
+          (1 - blend) * Number(!!f.previous?.ground) +
+          blend * Number(!!f.ground),
+        replay = f.phase === "replay",
+        close = replay && f.closeUp && !ground,
+        orbit = replay ? (f.progress - 0.5) * 0.84 + (close ? 0.35 : 0) : 0;
+      let target = Math.max(
+        (4.95 - 1.2 * ground - (f.clinch ? 0.5 : 0)) * (replay ? 0.91 : 1),
+        (d + 1.23 + 0.71 * ground) / (camera.aspect * 0.567),
+      );
+      if (close) target = Math.max(2.56, (d + 0.65) / (camera.aspect * 0.54));
+      else if (replay && f.closeUp && ground) target *= 0.83;
+      const delta = f.elapsed - previousTime;
+      const follow =
+        f.cameraCut || delta < 0 || delta > 0.3
+          ? 1
+          : 1 - Math.exp(-delta * 9.5);
+      previousTime = f.elapsed;
+      f.cameraCut = false;
+      zoom += (target - zoom) * follow;
+      camX += (mid - camX) * follow;
+      camZ += (midZ - camZ) * follow;
+      let pulse = 0;
+      let shake = () =>
+        f.shake *
+        (replay ? 0.14 : 0.5) *
+        Math.sin(f.elapsed * 147 + 2.17 * pulse++);
+      let y =
+        0.875 -
+        ground * 0.415 +
+        (f.previous?.technique === "lift"
+          ? 0.22 * Math.sin(blend * Math.PI)
+          : 0);
+      if (close)
+        y =
+          1.31 -
+          0.43 *
+            Math.max(0, 1.14 - f.delay) *
+            (f.visualPhase === "out" && f.method !== "Décision" ? 1 : 0);
+      const angle =
+        (f.cameraSpin ?? f.spin) -
+        orbit -
+        ground * 0.28 +
+        0.34 *
+          ((f.clinch || 0) * blend + (f.previous?.clinch || 0) * (1 - blend));
+      const cs = Math.cos(angle),
+        sn = Math.sin(angle);
+      const pan =
+        0.27 * (blend * f.ground + (1 - blend) * (f.previous?.ground || 0));
+      const focusX = camX + pan * Math.cos(f.spin),
+        focusZ = camZ + pan * Math.sin(f.spin);
+      const arm = zoom * (1 - 0.16 * ground);
+      camera.position.set(
+        focusX - sn * arm + shake(),
+        y + zoom * (0.139 + ground * 0.42) + shake(),
+        focusZ + cs * arm + shake(),
+      );
+      camera.lookAt(focusX, y - (small ? 0.036 * zoom : 0) + shake(), focusZ);
+      // Hide the fence panels between the action and the lens.
+      for (const w of walls) {
+        const outwardX = w.position.x / 4.06,
+          outwardZ = w.position.z / 4.06;
+        w.visible =
+          outwardX * -sn + outwardZ * cs < 0.05 &&
+          outwardX * camera.position.x + outwardZ * camera.position.z < 3.92;
+      }
+      renderer.render(scene, camera);
+    },
+    dispose() {
+      scene.traverse((o) => {
+        o.geometry?.dispose();
+        o.material?.dispose();
+      });
+      textures.forEach((t) => t.dispose());
+      renderer.dispose();
+      renderer.forceContextLoss();
+    },
+  };
+}
+
+function flatArena(f) {
+  let c = document.createElement("canvas"),
+    g = c.getContext("2d");
+  view.replaceChildren(c);
+  function limb(a, b, r, color) {
+    g.lineCap = "round";
+    g.strokeStyle = color;
+    g.lineWidth = r;
+    g.beginPath();
+    g.moveTo(a.x + a.z * 0.21, a.y);
+    g.lineTo(b.x + b.z * 0.21, b.y);
+    g.stroke();
+  }
+  function dot(a, r, color) {
+    limb(a, { x: a.x + 0.0001, y: a.y, z: a.z }, r * 2, color);
+  }
+  return {
+    draw() {
+      c.width = view.clientWidth * 1.35;
+      c.height = view.clientHeight * 1.35;
+      const w = c.width,
+        h = c.height,
+        S = Math.min(h * 0.34, w / (spacing(f) + 1.54)),
+        X = w / 2,
+        Y = h * 0.45 + S * 0.88;
+      g.fillStyle = "#b9bbc4";
+      g.fillRect(0, Y - S * 0.12, w, h);
+      g.fillStyle = "#333846";
+      g.font = "italic bold " + S * 0.22 + "px Arial";
+      g.textAlign = "center";
+      g.fillText("BREAKPOINT", w / 2, Y + S * 0.21, w * 0.72);
+      g.strokeStyle = "#0009";
+      g.lineWidth = 2;
+      for (let i = -h; i < w + h; i += S * 0.08) {
+        for (let j of [-1, 1]) {
+          g.beginPath();
+          g.moveTo(i, Y - S * 0.14);
+          g.lineTo(i + j * S * 1.72, Y - S * 1.92);
+          g.stroke();
+        }
+      }
+      g.fillStyle = "#17171c";
+      g.fillRect(0, Y - S * 0.18, w, S * 0.07);
+      g.fillRect(0, Y - S * 1.93, w, S * 0.06);
+      g.translate(X, Y);
+      g.scale(S, -S);
+      for (let p of [f.a, f.b]) {
+        let a = pose(f, p, true),
+          col = "#" + skinColors[p.p.i].toString(16).padStart(6, "0"),
+          t = p.s === 1 ? "#ccfc12" : "#25b7ee",
+          black = "#17171a",
+          pants = p.s === 1 ? "#29292d" : "#164b82";
+        g.fillStyle = "#1415207a";
+        g.beginPath();
+        g.ellipse(a.hip.x, 0, 0.62, 0.06, 0, 0, 7);
+        g.fill();
+        for (let l of a.legs) {
+          limb(l.thigh, l.knee, 0.196, col);
+          limb(l.knee, l.foot, 0.123, col);
+          limb(l.foot, { ...l.foot, x: l.foot.x + 0.13 * p.s }, 0.106, col);
+          limb(l.thigh, l.thigh.clone().lerp(l.knee, 0.45), 0.23, pants);
+          dot(l.thigh.clone().lerp(l.knee, 0.45), 0.095, t);
+        }
+        limb(a.hip, a.chest, 0.34, col);
+        limb(a.hip, a.hip.clone().lerp(a.chest, 0.09), 0.35, pants);
+        if (p.p.i >= 12)
+          limb(a.chest, a.chest.clone().lerp(a.hip, 0.15), 0.355, pants);
+        limb(a.chest, a.head, 0.16, col);
+        dot(a.head, 0.145, col);
+        dot(
+          { ...a.head, y: a.head.y + 0.078, x: a.head.x - 0.029 * p.s },
+          0.111,
+          black,
+        );
+        dot({ ...a.head, x: a.head.x + 0.105 * p.s }, 0.019, black);
+        for (const [key, point, size] of [
+          [
+            "headDamage",
+            { ...a.head, x: a.head.x + 0.074 * p.s, y: a.head.y - 0.024 },
+            0.042,
+          ],
+          ["bodyDamage", a.hip.clone().lerp(a.chest, 0.41), 0.083],
+          [
+            "legDamage",
+            a.legs[0].thigh.clone().lerp(a.legs[0].knee, 0.73),
+            0.058,
+          ],
+        ]) {
+          if (p[key])
+            dot(
+              point,
+              size,
+              "rgba(92,23,48," + Math.min(0.85, p[key] / 58) + ")",
+            );
+        }
+        for (let arm of a.arms) {
+          limb(arm.shoulder, arm.elbow, 0.155, col);
+          limb(arm.elbow, arm.hand, 0.114, col);
+          dot(arm.elbow.clone().lerp(arm.hand, 0.69), 0.078, t);
+          dot(arm.hand, 0.104, black);
+        }
+      }
+    },
+    dispose() {
+      c.remove();
+    },
+  };
+}
+
+function makeRenderer() {
+  let canvas = document.createElement("canvas"),
+    gl =
+      canvas.getContext("webgl2", {
+        alpha: true,
+        antialias: data.quality !== 0,
+      }) ||
+      canvas.getContext("webgl", {
+        alpha: true,
+        antialias: data.quality !== 0,
+      });
+  if (gl)
+    return new THREE.WebGLRenderer({
+      canvas,
+      context: gl,
+      alpha: true,
+      antialias: data.quality !== 0,
+    });
+  // Software depth buffer for devices without WebGL
+  let g = canvas.getContext("2d"),
+    layer = document.createElement("canvas"),
+    lg = layer.getContext("2d"),
+    W,
+    H,
+    buf,
+    dep,
+    pix;
+  const M = new THREE.Matrix4(),
+    vp = new THREE.Matrix4(),
+    N = new THREE.Matrix3();
+  let tmp = new Float32Array(5000);
+  function renderMesh(o) {
+    if (!o.isMesh || o.material.transparent || !o.visible) return;
+    let geo = o.geometry,
+      idx = geo.index.array,
+      pos = geo.attributes.position.array,
+      color = geo.attributes.color?.array,
+      norm = geo.attributes.normal.array,
+      m = M.multiplyMatrices(vp, o.matrixWorld).elements,
+      n = N.getNormalMatrix(o.matrixWorld).elements;
+    const required = geo.attributes.position.count * 5;
+    if (tmp.length < required) tmp = new Float32Array(required);
+    let rgb = o.material.color.getHex(),
+      R = rgb >> 16,
+      G = (rgb >> 8) & 255,
+      B = rgb & 255;
+    for (let j = 0, i = 0; j < pos.length; j += 3, i += 5) {
+      let x = pos[j],
+        y = pos[j + 1],
+        z = pos[j + 2],
+        w = 1 / (m[3] * x + m[7] * y + m[11] * z + m[15]);
+      tmp[i] = W * 0.5 * (1 + (m[0] * x + m[4] * y + m[8] * z + m[12]) * w);
+      tmp[i + 1] = H * 0.5 * (1 - (m[1] * x + m[5] * y + m[9] * z + m[13]) * w);
+      tmp[i + 2] = w;
+      x = norm[j];
+      y = norm[j + 1];
+      z = norm[j + 2];
+      let a = n[0] * x + n[3] * y + n[6] * z,
+        b = n[1] * x + n[4] * y + n[7] * z,
+        c = n[2] * x + n[5] * y + n[8] * z,
+        len = 1 / Math.sqrt(a * a + b * b + c * c || 1);
+      a *= len;
+      b *= len;
+      c *= len;
+      let light = Math.max(0, -0.52 * a + 0.76 * b + 0.38 * c),
+        rim = Math.max(0, 0.27 * a + 0.49 * b - 0.83 * c),
+        sp = Math.max(0, -0.37 * a + 0.52 * b + 0.77 * c);
+      tmp[i + 3] =
+        0.45 + 0.68 * light + 0.19 * Math.max(0, 0.8 * a + 0.1 * b + 0.4 * c);
+      tmp[i + 4] = 3 + rim * rim * 165 + Math.pow(sp, 23) * 52;
+    }
+    for (let j = 0; j < idx.length; j += 3) {
+      let i0 = idx[j] * 5,
+        i1 = idx[j + 1] * 5,
+        i2 = idx[j + 2] * 5,
+        x0 = tmp[i0],
+        y0 = tmp[i0 + 1],
+        x1 = tmp[i1],
+        y1 = tmp[i1 + 1],
+        x2 = tmp[i2],
+        y2 = tmp[i2 + 1],
+        dx = x1 - x0,
+        dy = y1 - y0,
+        sx = x2 - x0,
+        sy = y2 - y0,
+        D = dx * sy - dy * sx;
+      if (D >= -0.001) continue;
+      let xMin = Math.max(0, Math.ceil(Math.min(x0, x1, x2))),
+        xMax = Math.min(W - 1, Math.floor(Math.max(x0, x1, x2))),
+        yMin = Math.max(0, Math.ceil(Math.min(y0, y1, y2))),
+        yMax = Math.min(H - 1, Math.floor(Math.max(y0, y1, y2)));
+      if (xMin > xMax || yMin > yMax) continue;
+      const c0 = idx[j] * 3,
+        c1 = idx[j + 1] * 3,
+        c2 = idx[j + 2] * 3;
+      let du = sy / D,
+        dv = -dy / D;
+      for (let y = yMin; y <= yMax; y++) {
+        let u = (xMin - x0) * du - ((y - y0) * sx) / D,
+          v = (xMin - x0) * dv + ((y - y0) * dx) / D;
+        for (let x = xMin; x <= xMax; x++, u += du, v += dv) {
+          if (u < -0.001 || v < -0.001 || u + v > 1.001) continue;
+          let w = 1 - u - v,
+            k = x + W * y,
+            z = w * tmp[i0 + 2] + u * tmp[i1 + 2] + v * tmp[i2 + 2];
+          if (z <= dep[k]) continue;
+          dep[k] = z;
+          let light = w * tmp[i0 + 3] + u * tmp[i1 + 3] + v * tmp[i2 + 3],
+            spec = w * tmp[i0 + 4] + u * tmp[i1 + 4] + v * tmp[i2 + 4];
+          k *= 4;
+          let red = R * light,
+            green = G * light,
+            blue = B * light;
+          if (color) {
+            red *= Math.sqrt(w * color[c0] + u * color[c1] + v * color[c2]);
+            green *= Math.sqrt(
+              w * color[c0 + 1] + u * color[c1 + 1] + v * color[c2 + 1],
+            );
+            blue *= Math.sqrt(
+              w * color[c0 + 2] + u * color[c1 + 2] + v * color[c2 + 2],
+            );
+          }
+          pix[k] = red + spec;
+          pix[k + 1] = green + spec;
+          pix[k + 2] = blue + spec * 1.1;
+          pix[k + 3] = 255;
+        }
+      }
+    }
+  }
+  return {
+    domElement: canvas,
+    setPixelRatio() {},
+    dispose() {},
+    forceContextLoss() {},
+    setSize(w, h) {
+      let r = Math.min(
+        [0.72, 1.26, 1.7][data.quality],
+        Math.sqrt(1000000 / (w * h)),
+      );
+      W = layer.width = canvas.width = Math.floor(w * r);
+      H = layer.height = canvas.height = Math.floor(h * r);
+      buf = lg.createImageData(W, H);
+      pix = buf.data;
+      dep = new Float32Array(W * H);
+    },
+    render(scene, cam) {
+      scene.updateMatrixWorld();
+      cam.updateMatrixWorld();
+      vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+      pix.fill(0);
+      dep.fill(0);
+      g.clearRect(0, 0, W, H);
+      const floorView =
+        transition(F) * Number(!!F.ground) +
+        (1 - transition(F)) * Number(!!F.previous?.ground);
+      let t = H * (0.21 - 0.31 * floorView),
+        b = H * (0.598 - 0.39 * floorView),
+        step = Math.max(12, H * 0.032);
+      let floor = g.createLinearGradient(0, b, 0, H);
+      floor.addColorStop(0, "#828997");
+      floor.addColorStop(0.45, "#dadce2");
+      floor.addColorStop(1, "#515864");
+      g.fillStyle = floor;
+      g.fillRect(0, b, W, H - b);
+      g.strokeStyle = "#060811aa";
+      g.lineWidth = 1.6;
+      g.beginPath();
+      for (let x = -H; x < W + H; x += step) {
+        for (let d of [-1, 1]) {
+          g.moveTo(x, t);
+          g.lineTo(x + d * (b - t), b);
+        }
+      }
+      g.stroke();
+      g.fillStyle = "#101116";
+      g.fillRect(0, t - step * 0.8, W, step * 0.8);
+      g.fillRect(0, b - step * 0.7, W, step * 0.7);
+      g.textAlign = "center";
+      g.fillStyle = "#eee";
+      g.font = step * 0.6 + "px BC";
+      g.fillText(F.o.n.toUpperCase(), W * 0.5, t - 3, W * 0.75);
+      g.save();
+      g.translate(W * 0.5, H * (0.77 - 0.21 * floorView));
+      g.scale(1, 0.54);
+      g.rotate(-(F.cameraSpin ?? F.spin));
+      g.translate(-(F.a.x + F.b.x) * H * 0.15, -(F.a.z + F.b.z) * H * 0.15);
+      g.fillStyle = "#383d49";
+      g.font = "italic " + H * 0.098 + "px OS";
+      g.fillText("BREAKPOINT", 0, 0, W * 0.64);
+      for (let i = 0; i < 8; i++) {
+        g.rotate(Math.PI / 4);
+        g.fillStyle = i % 2 ? "#364254" : "#363b43";
+        g.fillRect(-H * 0.35, H * 0.91, H * 0.7, H * 0.01);
+      }
+      g.restore();
+      // Project the nearest wall behind a pinned fighter in software mode.
+      if (F.clinch && nearFence(F)) {
+        const sign = F.clinch;
+        const anchor = new THREE.Vector3(F.b.x, 0, F.b.z);
+        if (sign === -1) anchor.set(F.a.x, 0, F.a.z);
+        const point = (depth, y) => {
+          const x = 0.36 * sign,
+            angle = F.spin;
+          const pt = new THREE.Vector3(
+            anchor.x + x * Math.cos(angle) - depth * Math.sin(angle),
+            y,
+            anchor.z + x * Math.sin(angle) + depth * Math.cos(angle),
+          ).project(cam);
+          return [((pt.x + 1) * W) / 2, ((1 - pt.y) * H) / 2];
+        };
+        g.save();
+        const quad = (low, high, col) => {
+          g.fillStyle = col;
+          g.beginPath();
+          g.moveTo(...point(-2.1, low));
+          g.lineTo(...point(1.04, low));
+          g.lineTo(...point(1.04, high));
+          g.lineTo(...point(-2.1, high));
+          g.closePath();
+          g.fill();
+        };
+        quad(0, 1.97, "#09122472");
+        g.strokeStyle = "#070a10c4";
+        g.lineWidth = Math.max(1.1, H / 380);
+        g.beginPath();
+        for (const slope of [-1, 1]) {
+          for (let offset = -4.1; offset < 3.1; offset += 0.12) {
+            let ya = Math.max(0, slope === 1 ? -2.1 - offset : offset - 1.04),
+              yb = Math.min(1.97, slope === 1 ? 1.04 - offset : offset + 2.1);
+            if (yb <= ya) continue;
+            g.moveTo(...point(offset + slope * ya, ya));
+            g.lineTo(...point(offset + slope * yb, yb));
+          }
+        }
+        g.stroke();
+        quad(0, 0.09, "#101622");
+        quad(1.9, 1.99, "#111823");
+        quad(1.905, 1.916, sign > 0 ? "#0ab5ed" : "#c2f006");
+        g.restore();
+      }
+      for (let i = scene.userData.exclude; i < scene.children.length; i++) {
+        let o = scene.children[i];
+        if (o.material?.transparent) {
+          let pt = o.position.clone().project(cam),
+            x = ((pt.x + 1) * W) / 2,
+            y = ((1 - pt.y) * H) / 2,
+            r = o.scale.x * H * 0.15;
+          g.save();
+          g.translate(x, y);
+          g.scale(1, 0.2);
+          let grad = g.createRadialGradient(0, 0, 0, 0, 0, r);
+          grad.addColorStop(0, "rgba(9,8,15," + o.material.opacity + ")");
+          grad.addColorStop(1, "#12131c00");
+          g.fillStyle = grad;
+          g.fillRect(-r, -r, r * 2, r * 2);
+          g.restore();
+        } else o.traverse(renderMesh);
+      }
+      lg.putImageData(buf, 0, 0);
+      g.drawImage(layer, 0, 0);
+    },
+  };
+}
