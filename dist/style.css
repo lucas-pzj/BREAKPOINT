@@ -3460,3 +3460,128 @@ html.zoomed #match .control * {
     font-size: 12px;
   }
 }
+/* V21 */
+.studioTabs {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+.studioTabs button {
+  padding-inline: 2px;
+}
+.signal {
+  color: #fff;
+  letter-spacing: 0.09em;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+}
+.signal:before {
+  content: "";
+  width: 0.63em;
+  height: 0.63em;
+  border-radius: 50%;
+  background: #ff4148;
+}
+.showSteps {
+  position: absolute;
+  left: 3%;
+  bottom: max(4%, env(safe-area-inset-bottom));
+  display: flex;
+  gap: 0.35em;
+  color: #adb3bc;
+}
+.showSteps span {
+  background: #080b11e8;
+  padding: 0.5em 1.15em;
+  font: 1.15em BC;
+  letter-spacing: 0.07em;
+  transform: skewX(-9deg);
+}
+.showSteps .on {
+  background: var(--corner);
+  color: black;
+}
+.walkStat {
+  margin-top: 0.68em;
+  color: var(--corner);
+  font: 1.42em BC;
+  border-top: 1px solid #fff3;
+  padding-top: 0.36em;
+}
+.walkStat span {
+  color: #b4bdc9;
+  font: bold 0.64em IT;
+  letter-spacing: 0.15em;
+  margin-right: 0.65em;
+}
+.bestSkill {
+  font: 1.38em BC;
+  color: white;
+  background: #ffffff0d;
+  padding: 0.24em 0.85em;
+  border-left: 3px solid var(--corner);
+}
+.versusRow b:not(.ahead) {
+  color: #abb1bb;
+}
+.versusRow b.ahead {
+  text-shadow: 0 0 0.7em currentColor;
+}
+.winnerStrip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: linear-gradient(115deg, #26313b, #0d1017);
+  border-left: 4px solid var(--corner);
+  padding: 8px 14px;
+  text-transform: uppercase;
+}
+.winnerStrip .pic {
+  width: clamp(54px, 10dvh, 86px);
+  flex-shrink: 0;
+}
+.winnerStrip strong {
+  display: block;
+  font: clamp(24px, 5dvh, 42px) / 1 BC;
+  overflow-wrap: anywhere;
+}
+.winnerStrip small {
+  color: var(--corner);
+  font: bold 11px IT;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .versusRow b:after {
+    animation: bpMeter 0.45s calc(0.09s * var(--row)) both;
+    transform-origin: right;
+  }
+  .versusRow b:last-child:after {
+    transform-origin: left;
+  }
+  .weighIn section,
+  .winnerStrip {
+    animation: bpSlide 0.45s ease-out both;
+  }
+}
+@keyframes bpMeter {
+  from {
+    scale: 0 1;
+  }
+  to {
+    scale: 1 1;
+  }
+}
+@media (max-height: 380px) {
+  .lowerThird {
+    bottom: 17%;
+    padding: 0.55em 0.95em;
+  }
+  .showSteps span {
+    padding: 0.32em 0.74em;
+  }
+  .bestSkill {
+    font-size: 1.1em;
+  }
+  .studioTabs button {
+    font-size: 14px;
+  }
+}

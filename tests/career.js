@@ -160,6 +160,29 @@
     };
     turnModel(-41);
     const initialPose = pixels;
+    studioTab(3);
+    assert(studioPanel(studioSession).includes("previewEntrance()"));
+    const arrivals = new Set();
+    for (let i = 0; i < 4; i++) {
+      changeLook("entrance", i);
+      previewEntrance();
+      renderNext(performance.now() + 2800);
+      const f = studioSession.frame;
+      assert(f.entrancePreview > 0.79 && f.entrancePreview < 1);
+      const pair = {
+        ...f,
+        studio: false,
+        entrancePreview: null,
+        walkout: { side: 1, progress: f.entrancePreview, time: f.elapsed },
+      };
+      const preview = pose(f, f.a);
+      assert.deepEqual(preview.arms, pose(pair, f.a).arms);
+      arrivals.add(JSON.stringify(preview.arms.map((a) => a.hand)));
+    }
+    assert.equal(arrivals.size, 4);
+    delete studioSession.look.entrance;
+    studioTab(0);
+    assert.equal(callbacks.size, 0);
     previewVictory();
     previewStrikes();
     const session = studioSession;
@@ -245,7 +268,7 @@
     }
     const s = studioSession;
     const poses = [];
-    for (const style of [0, 1, 2, 3]) {
+    for (const style of looks.victory[2]) {
       s.look.victory = style;
       const f = s.frame;
       Object.assign(f, {
@@ -259,11 +282,14 @@
       assert.deepEqual(winner.arms, replay.arms);
       poses.push(JSON.stringify(winner.arms.map((a) => a.hand)));
     }
-    assert.equal(new Set(poses).size, 4);
+    assert.equal(new Set(poses).size, 7);
+    changeLook("entrance", 2);
     keepLook();
     debut();
     const saved = JSON.parse(localStorage.getItem("cvgmma1")).career.f;
     assert.deepEqual(saved.look, draft.look);
+    assert.equal(saved.look.entrance, 2);
+    assert.equal(saved.look.victory, 6);
     studio(false);
     changeLook("tattoo", 0);
     stopStudio();
@@ -284,7 +310,10 @@
   data = JSON.parse(snapshot);
   save();
   console.log(
-    "V13 · Vestiaire, tatouages, zoom, équipement, quatre célébrations, ralenti et sauvegarde des deux divisions vérifiés.",
+    "V13 · Vestiaire, tatouages, zoom, équipement, sept célébrations, ralenti et sauvegarde des deux divisions vérifiés.",
+  );
+  console.log(
+    "V21 · Quatre entrées, sept victoires, aperçu, ralenti et sauvegarde vérifiés.",
   );
   delete window.buildArena;
   view.getContext = oldContext;

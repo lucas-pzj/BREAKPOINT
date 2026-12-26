@@ -4,6 +4,16 @@
 
 <img src="dist/assets/cover.webp" width="300" alt="Jaquette de BREAKPOINT">
 
+## Version 21 · Soir de combat
+
+Dans **Carrière → Vestiaire → Show**, choisis ton entrée et ta célébration debout. Teste les deux avec **Entrée** et **Victoire**, ajuste l’angle, puis appuie sur **Enregistrer**.
+
+- Quatre entrées sont disponibles. Salue les tribunes, monte la garde, ouvre les bras ou porte le poing sur le cœur.
+- Trois gestes rejoignent les quatre célébrations existantes. Tu peux tendre l’oreille au public, croiser les poings ou saluer les spectateurs après une victoire debout.
+- Pendant la marche vers la cage, la caméra suit le combattant depuis le tunnel éclairé. Le bandeau indique sa meilleure statistique. Le face-à-face compare les cinq notes des deux adversaires et le résultat affiche le portrait du vainqueur.
+
+Pour voir les deux entrées, sélectionne **Réglages → Avant-combat → Complet**. Le bouton **Passer** reste disponible et le sparring démarre sans présentation.
+
 ## Version 20 · Les frappes au vestiaire
 
 Dans **Carrière → Vestiaire → Frappes**, regarde ton combattant enchaîner un jab, un crochet et un high kick. Tu peux aussi ouvrir **Personnaliser** pendant la création de ta carrière.

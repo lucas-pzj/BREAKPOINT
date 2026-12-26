@@ -507,6 +507,9 @@ console.log(
   beginShow(demo);
   for (const side of [1, -1]) {
     assert.equal(demo.walkout.side, side);
+    const entrant = side === 1 ? demo.a.p : demo.b.p;
+    assert(panel.includes(forte(entrant)) && panel.includes("DIRECT"));
+    assert(panel.includes("showSteps"));
     tick(demo, 1);
     arena.draw();
     assert(buffer.some((v) => v > 0));
@@ -522,6 +525,8 @@ console.log(
   }
   assert.equal(demo.walkout.side, 0);
   assert(panel.includes("Face-à-face") && panel.includes("Cardio"));
+  assert.equal(panel.match(/bestSkill/g).length, 2);
+  assert.equal(panel.match(/versusRow/g).length, 5);
   tick(demo, 4.5);
   assert(!demo.walkout);
   assert.equal(demo.elapsed, 0);
