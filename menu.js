@@ -385,7 +385,7 @@ function home() {
     '</div><footer><div class="row">' +
     btn(ico("keys") + "Commandes", "help()") +
     screenControl() +
-    btn("V16 · Jaquette", "cover()", "coverLink") +
+    btn("V17 · Jaquette", "cover()", "coverLink") +
     '</div><span class="state">' +
     ico("save") +
     (persist ? "Sauvegarde locale" : "Session temporaire") +
@@ -395,7 +395,7 @@ function home() {
 }
 function cover() {
   pop(
-    "BREAKPOINT · Vol. 16",
+    "BREAKPOINT · Vol. 17",
     '<img class="cover" alt="Un combattant de BREAKPOINT dans la cage" src="assets/cover.webp"><a href="assets/cover.webp" class="act" download="BREAKPOINT.webp">Télécharger la jaquette</a>',
   );
 }
@@ -1019,6 +1019,12 @@ function campReport(c) {
             msg.position
           : "") +
         "</p>" +
+        (msg.scale
+          ? "<p>" +
+            scaleSummary(msg.scale) +
+            (msg.fine ? " · Retenue " + euros(msg.fine) : "") +
+            "</p>"
+          : "") +
         (msg.challenge
           ? "<em class=meta>" + esc(msg.challenge) + "</em>"
           : "") +
@@ -1073,7 +1079,7 @@ function debrief(c, q, f, win, method) {
   const a = f.a,
     task = objective(q.foe);
   const bonus = a[task.key] >= task.count ? Math.round(q.prize / 4) : 0;
-  const { pay, gain, position, first } = settleFight(
+  const { pay, gain, position, first, fine } = settleFight(
     c,
     q,
     win,
@@ -1086,6 +1092,8 @@ function debrief(c, q, f, win, method) {
     method: f.finishName || method,
     r: f.r,
     hits: a.hits,
+    scale: q.scale,
+    fine,
     challenge:
       q.challenge === 3 ? (first ? "Défi R1 réussi" : "Défi R1 manqué") : null,
     foe: q.foe.n,
@@ -1111,6 +1119,7 @@ function debrief(c, q, f, win, method) {
     pay.toLocaleString("fr") +
     " €" +
     (bonus ? " dont " + bonus + " € d’objectif" : "") +
+    (fine ? " · Retenue de pesée déduite · " + euros(fine) : "") +
     " · " +
     (gain >= 0 ? "+" : "") +
     gain +
@@ -1155,7 +1164,8 @@ function prize(o) {
 function launch() {
   let c = data.career,
     t = data.tour;
-  const a = mode === 3 ? c.f : mode === 1 ? t.a[0] : player(),
+  if (mode === 3 && !c.contract?.scale?.stare) return weighDesk();
+  const a = mode === 3 ? fightProfile(c) : mode === 1 ? t.a[0] : player(),
     b = mode === 3 ? c.contract.foe : mode === 1 ? t.a[1] : fighter(opp);
   if (mode === 3) oid = c.contract.o;
   startFight(

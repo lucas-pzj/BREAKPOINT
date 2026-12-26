@@ -112,10 +112,10 @@ function negotiate(i, target) {
   const foe = offerFoe(c, i, target),
     base = prize(o);
   const same = c.contract?.o === i && c.contract.foe.i === foe.i;
-  if (c.contract?.press)
+  if (c.contract?.press || c.contract?.scale)
     return pop(
       "Affiche confirmée",
-      "<p>Tu as déjà donné ta conférence. Termine ce combat avant de changer de contrat.</p>" +
+      "<p>Termine ce combat avant de changer de contrat.</p>" +
         act("Voir le combat", "career()"),
     );
   pop(
@@ -165,7 +165,8 @@ function negotiate(i, target) {
 function contract(i, term = 0, target) {
   const c = data.career,
     o = orgs[i];
-  if (!o || o.h || o.t > tier() || c.contract?.press) return;
+  if (!o || o.h || o.t > tier() || c.contract?.press || c.contract?.scale)
+    return;
   oid = i;
   c.contract = {
     o: i,
@@ -248,18 +249,198 @@ function pressStage(c, q, who, line, options, note) {
   );
   modal.scrollTop = 0;
   // A second tap on the previous answer must not select the next option.
-  if (rival) {
-    const choices = modal.querySelectorAll(".micChoices button");
-    for (const choice of choices) choice.disabled = true;
-    setTimeout(() => {
-      for (const choice of choices) choice.disabled = false;
-    }, 350);
-  }
+  if (rival) guardChoices();
 }
+function guardChoices() {
+  const choices = modal.querySelectorAll(".micChoices button");
+  for (const choice of choices) choice.disabled = true;
+  setTimeout(() => {
+    for (const choice of choices) choice.disabled = false;
+  }, 350);
+}
+// Weights are fictional game values in tenths of a kilogram. Changing
+// opponents cannot reroll the projection for the current camp.
+function scaleForecast(c, q) {
+  const limit = Number(cats[c.weight].match(/\d+/)[0]) * 10;
+  const delta = [6, -2, 4, 0, 9, 3, -1][(c.w + c.l) % 7];
+  return {
+    limit,
+    projected: limit + delta,
+    opponent: limit - ((q.foe.i + c.w + c.l) % 5),
+  };
+}
+const scaleWeight = (n) => (n / 10).toFixed(1).replace(".", ",") + " kg";
+function netPurse(q) {
+  const base = fightTerms(q.prize, q.term || 0);
+  if (!q.scale?.miss) return base;
+  return {
+    ...base,
+    win: base.win - Math.round(base.win / 5),
+    loss: base.loss - Math.round(base.loss / 5),
+  };
+}
+function weighDesk() {
+  const c = data.career,
+    q = c?.contract;
+  if (!q) return;
+  if (q.scale) return stareDesk();
+  const { limit, projected } = scaleForecast(c, q),
+    over = projected > limit;
+  const option = (id, title, desc) =>
+    btn(
+      "<b>" + title + "</b><small>" + desc + "</small>",
+      "weighOfficial(" + id + ")",
+      "panel col bpOption",
+    );
+  pop(
+    "Pesée officielle",
+    `<div class="micStage">
+ <section class="scaleRead ${over ? "over" : ""}"><small>${esc(orgs[q.o].n)} · ${q.title ? "Titre" : "3 rounds"}</small>
+ <h3>${cats[c.weight]}</h3><span>Poids prévu</span><strong>${scaleWeight(projected)}</strong>
+ <div class="scaleTicks"></div><b>${over ? "+" + scaleWeight(projected - limit) : "Dans la limite"}</b></section>
+ <div class="col micChoices">${
+   over
+     ? (c.camp > 0
+         ? option(
+             1,
+             "Réserver une séance",
+             "−1 séance · Poids validé, cardio intact.",
+           )
+         : "") +
+       option(
+         2,
+         "Ajuster le camp",
+         "Gratuit · Poids validé, −3 en cardio pour ce combat.",
+       ) +
+       option(
+         3,
+         "Accepter le dépassement",
+         "−20 % sur la bourse hors primes." +
+           (q.title ? " Titre retiré, 3 rounds." : ""),
+       )
+     : option(0, "Valider ma pesée", "Aucune pénalité · Cardio intact.")
+ }
+ <small>Ton choix confirme le contrat et clôt la conférence de presse.</small></div></div>`,
+  );
+  modal.scrollTop = 0;
+}
+function weighOfficial(plan) {
+  const c = data.career,
+    q = c?.contract;
+  if (!q || q.scale) return;
+  const { limit, projected, opponent } = scaleForecast(c, q);
+  if (projected > limit ? ![1, 2, 3].includes(plan) : plan !== 0) return;
+  if (plan === 1) {
+    if (!(c.camp > 0)) return;
+    c.camp--;
+  }
+  const miss = plan === 3;
+  q.scale = {
+    plan,
+    limit,
+    opponent,
+    weight: plan === 1 || plan === 2 ? limit : projected,
+    miss,
+    voidTitle: miss && q.title,
+  };
+  if (miss) q.title = false;
+  bulletin(
+    c,
+    "Pesée officielle",
+    scaleWeight(q.scale.weight) +
+      (miss
+        ? " · Hors limite, retenue de 20 % sur la bourse."
+        : " · Poids validé."),
+  );
+  save();
+  career();
+  stareDesk();
+}
+function scaleSummary(s) {
+  return (
+    scaleWeight(s.weight) +
+    (s.miss
+      ? " · Hors limite · −20 %" + (s.voidTitle ? " · Sans titre" : "")
+      : s.plan === 2
+        ? " · Cardio −3"
+        : " · Validé")
+  );
+}
+const stareLabels = ["", "Garder son calme", "Soutenir le regard", "Provoquer"];
+function stareDesk() {
+  const c = data.career,
+    q = c?.contract,
+    s = q?.scale;
+  if (!s) return;
+  const r = circuit(c).records[q.foe.i] || { heat: 0, wins: 0, losses: 0 };
+  const line = s.miss
+    ? "La limite, c’était pour nous deux. Je vais te le rappeler dans la cage."
+    : r.heat >= 65
+      ? "Cette fois, personne ne nous sépare avant le gong."
+      : r.wins + r.losses
+        ? "Tu te souviens de notre dernier combat ? Moi aussi."
+        : "Regarde-moi bien. Demain, on se retrouve au centre.";
+  const card = (p, w) =>
+    `<div>${pic(p.i, 74)}<b>${esc(p.n)}</b><small>${scaleWeight(w)}</small></div>`;
+  const terms = netPurse(q);
+  pop(
+    "Face-à-face",
+    `<div class="stareStage"><section class="stareCard">
+ <small>${seriesName(r)} · ${q.title ? "Ceinture · 5 rounds" : "3 rounds"} · Tension ${r.heat}/100</small>
+ <div class="starePair">${card(c.f, s.weight)}<em>VS</em>${card(q.foe, s.opponent)}</div>
+ <p>« ${line} »</p></section>
+ <div class="col micChoices"><b class="${s.miss ? "missedScale" : "on"}">${scaleSummary(s)}</b>
+ <small>Victoire ${euros(terms.win)} · Défaite ${euros(terms.loss)} · Hors primes</small>
+ ${
+   s.stare
+     ? "<b>" + stareLabels[s.stare] + "</b>" + act("Combattre", "launch()")
+     : [
+         "+25 fans · −10 tension",
+         "+15 tension",
+         "+55 fans · +25 tension · +2 poings adverses",
+       ]
+         .map((hint, i) =>
+           btn(
+             "<b>" + stareLabels[i + 1] + "</b><small>" + hint + "</small>",
+             "chooseStare(" + (i + 1) + ")",
+             "panel col bpOption",
+           ),
+         )
+         .join("")
+ }</div></div>`,
+  );
+  modal.scrollTop = 0;
+  if (!s.stare) guardChoices();
+}
+function chooseStare(j) {
+  const c = data.career,
+    q = c?.contract,
+    s = q?.scale;
+  if (!s || s.stare || ![1, 2, 3].includes(j)) return;
+  s.stare = j;
+  const r = rivalry(c, q.foe.i);
+  r.heat = clamp(r.heat + [0, -10, 15, 25][j], 0, 100);
+  c.life.fans += [0, 25, 0, 55][j];
+  if (j === 3) q.foe.s[0] = Math.min(99, q.foe.s[0] + 2);
+  bulletin(
+    c,
+    "Face-à-face",
+    stareLabels[j] + " · Tension avec " + q.foe.n + " · " + r.heat + "/100",
+  );
+  save();
+  career();
+}
+function fightProfile(c) {
+  if (c.contract.scale?.plan !== 2) return c.f;
+  const s = c.f.s.slice();
+  s[4] = Math.max(1, s[4] - 3);
+  return { ...c.f, s };
+}
+
 function mediaDay() {
   const c = data.career,
     q = c.contract;
-  if (!q || q.press) return;
+  if (!q || q.scale || q.press) return;
   pressStage(
     c,
     q,
@@ -288,7 +469,7 @@ function answerPress(j) {
   const c = data.career,
     q = c.contract,
     l = circuit(c);
-  if (!q || q.press || ![1, 2, 3].includes(j)) return;
+  if (!q || q.scale || q.press || ![1, 2, 3].includes(j)) return;
   const { r, reply } = mediaContext(c, q);
   q.press = j;
   l.fans += [0, 60, 0, 90][j];
@@ -314,7 +495,7 @@ function answerPress(j) {
 function faceoffDesk() {
   const c = data.career,
     q = c.contract;
-  if (!q?.reply || q.challenge) return;
+  if (!q?.reply || q.scale || q.challenge) return;
   pressStage(
     c,
     q,
@@ -340,7 +521,7 @@ const micLabels = [
 function lastWord(j) {
   const c = data.career,
     q = c.contract;
-  if (!q?.reply || q.challenge || ![1, 2, 3].includes(j)) return;
+  if (!q?.reply || q.scale || q.challenge || ![1, 2, 3].includes(j)) return;
   q.challenge = j;
   const r = rivalry(c, q.foe.i);
   if (j === 1) {
@@ -376,6 +557,7 @@ function rivalHistory(id) {
             h,
           ) => `<article class="entry"><em class="meta">Combat n° ${h.n} · ${esc(orgs[h.org].n)}${h.title ? " · Titre" : ""}</em>
  <h3>${h.win ? "Victoire" : "Défaite"} · ${esc(h.method)} · R${h.round}</h3>
+ ${h.scale ? "<p>" + scaleSummary(h.scale) + " · " + stareLabels[h.scale.stare] + (h.fine ? " · Retenue " + euros(h.fine) : "") + "</p>" : ""}
  ${h.press === 2 ? "<small>Finish " + (h.kept ? "promis et réussi" : "promis mais manqué") + "</small>" : ""}
  ${h.challenge ? "<p>" + micLabels[h.challenge] + (h.challenge === 3 ? (h.first ? " · +150 fans" : " · −60 fans") : "") + "</p>" : ""}
  </article>`,
@@ -399,6 +581,10 @@ function settleFight(c, q, win, method, bonus, f) {
     orgs[q.o].n + (win ? " · Victoire" : " · Défaite"),
     win ? terms.win : terms.loss,
   );
+  const fine = q.scale?.miss
+    ? Math.round((win ? terms.win : terms.loss) / 5)
+    : 0;
+  if (fine) transfer(c, "Retenue de pesée · 20 %", -fine);
   transfer(c, "Objectif technique", bonus);
   if (q.press === 2) {
     l.fans = Math.max(0, l.fans + (finishEarly ? 200 : -50));
@@ -419,6 +605,8 @@ function settleFight(c, q, win, method, bonus, f) {
     n: c.w + c.l + 1,
     org: q.o,
     title: q.title,
+    scale: q.scale,
+    fine,
     win,
     method: f.finishName || method,
     round: f.r,
@@ -483,7 +671,7 @@ function settleFight(c, q, win, method, bonus, f) {
           : "Le résultat parle pour moi. À toi de réclamer la revanche.",
   );
   const gain = l.fans - audience;
-  return { pay: c.cash - cash, gain, position: place(c), first };
+  return { pay: c.cash - cash, gain, position: place(c), first, fine };
 }
 function coaching(c, i) {
   return camps[circuit(c).gym][3] === i ? 4 : 2;
@@ -783,7 +971,7 @@ function career() {
     .join("");
   let events;
   if (q) {
-    const terms = fightTerms(q.prize, q.term || 0);
+    const terms = netPurse(q);
     events =
       '<div class="panel bpFight"><div class="row">' +
       pic(q.foe.i, 82) +
@@ -810,22 +998,36 @@ function career() {
       " · +" +
       euros(q.prize / 4) +
       '</em></div><div class="col">' +
-      act("Combattre", "launch()") +
-      (q.press
-        ? "<small>" +
-          [
-            "",
-            "Respect · +60 fans",
-            "Promesse · Finir avant la limite",
-            "Provocation · Cardio adverse +3",
-          ][q.press] +
-          "</small>" +
-          (q.challenge
-            ? "<small>" + micLabels[q.challenge] + "</small>"
-            : q.reply
-              ? btn("Dernier mot", "faceoffDesk()", "meta on")
-              : "")
-        : btn("Conférence de presse", "mediaDay()", "meta on")) +
+      (!q.scale
+        ? "<small>Poids prévu · " +
+          scaleWeight(scaleForecast(c, q).projected) +
+          "</small>"
+        : "") +
+      act(
+        !q.scale
+          ? "Pesée officielle"
+          : !q.scale.stare
+            ? "Face-à-face"
+            : "Combattre",
+        "launch()",
+      ) +
+      (q.scale
+        ? btn(scaleSummary(q.scale), "stareDesk()", "meta on")
+        : q.press
+          ? "<small>" +
+            [
+              "",
+              "Respect · +60 fans",
+              "Promesse · Finir avant la limite",
+              "Provocation · Cardio adverse +3",
+            ][q.press] +
+            "</small>" +
+            (q.challenge
+              ? "<small>" + micLabels[q.challenge] + "</small>"
+              : q.reply
+                ? btn("Dernier mot", "faceoffDesk()", "meta on")
+                : "")
+          : btn("Conférence de presse", "mediaDay()", "meta on")) +
       "</div></div>";
   } else {
     events =
@@ -864,7 +1066,7 @@ function career() {
       '</div><div class="between wrap"><h3>' +
       (q ? "Prochain combat" : "Offres de combat") +
       "</h3>" +
-      (!q?.press
+      (!q?.press && !q?.scale
         ? btn(
             q ? "Changer de contrat" : "Tous les contrats",
             "directory(2)",

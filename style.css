@@ -3193,3 +3193,93 @@ html.zoomed #match .control * {
     margin: 5px 0 2px;
   }
 }
+.scaleRead,
+.stareCard {
+  background: linear-gradient(145deg, #222934, #0b0d13);
+  border-top: 3px solid var(--l);
+  padding: 14px;
+  min-width: 0;
+}
+.scaleRead strong {
+  font: italic 3rem BC;
+  display: block;
+  color: var(--l);
+}
+.scaleRead h3 {
+  margin: 12px 0;
+}
+.scaleRead.over strong,
+.missedScale {
+  color: #ff997a;
+}
+.scaleRead.over {
+  border-color: #ff997a;
+}
+.scaleTicks {
+  height: 18px;
+  background:
+    linear-gradient(90deg, transparent 49%, var(--l) 49% 51%, transparent 51%),
+    repeating-linear-gradient(90deg, #ffffff77 0 1px, transparent 1px 5%);
+  margin: 7px 0;
+}
+.stareStage {
+  display: grid;
+  grid-template-columns: 46% 1fr;
+  gap: 12px;
+}
+.stareCard {
+  background:
+    linear-gradient(115deg, #263410c2, #080b11f0 49%, #092a3bde),
+    url(assets/arena.webp) center/cover;
+  text-align: center;
+}
+.starePair {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  margin: 14px 0;
+  gap: 4px;
+}
+.starePair .pic {
+  max-width: 100%;
+  display: block;
+  margin: auto;
+}
+.starePair b {
+  display: block;
+  overflow-wrap: anywhere;
+  line-height: 1.1;
+  margin: 7px 0;
+  font-size: 14px;
+}
+.starePair em {
+  font: italic 22px BC;
+  color: var(--l);
+}
+.stareCard p {
+  font-size: 14px;
+  line-height: 1.3;
+}
+@media (max-height: 450px) {
+  .scaleRead,
+  .stareCard {
+    padding: 9px;
+  }
+  .starePair {
+    margin: 5px 0;
+  }
+  .starePair .pic {
+    max-width: 53px;
+  }
+  .stareStage .micChoices small,
+  .stareCard small {
+    font-size: 12px;
+    letter-spacing: 0;
+  }
+  .stareStage .micChoices {
+    gap: 5px;
+  }
+  .stareCard p {
+    margin: 5px 0;
+  }
+}
