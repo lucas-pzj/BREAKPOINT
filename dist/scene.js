@@ -570,8 +570,26 @@ function stance(f, p) {
         else hand = V(-0.428, 0.423 + 0.05 * Math.sin(t * 19), r * 0.158);
       }
     }
-    if (out && !loser && !f.ground)
-      hand.lerp(V(0.08, 2.095, r * 0.39), clamp(1.32 - f.delay, 0, 1));
+    if (f.studio && f.phase === "live") hand.set(0.17, 0.91, r * 0.31);
+    if (out && !loser && !f.ground) {
+      const progress = clamp((1.36 - f.delay) / 0.88, 0, 1);
+      const blend = progress * progress * (3 - 2 * progress);
+      const pump = Math.sin(progress * Math.PI * 3) * 0.06;
+      const style = p.p.look?.victory || 0;
+      const target =
+        style === 1
+          ? front
+            ? V(0.14, 2.025 + pump, 0.31)
+            : V(0.22, 0.96, -0.29)
+          : style === 2
+            ? front
+              ? V(0.285, 1.345 + 0.03 * Math.sin(progress * 12), -0.096)
+              : V(0.16, 0.88, -0.32)
+            : style === 3
+              ? V(0.15, 1.58 + pump, r * 0.822)
+              : V(0.08, 2.04, r * 0.39);
+      hand.lerp(target, blend);
+    }
     if (arriving) {
       hand.set(
         0.147 - 0.22 * r * Math.sin(gait) * stride,
@@ -960,8 +978,8 @@ function buildArena(f, mount = view, sharedRenderer = null) {
   }
   // One strip of skin from the deltoid to the glove, or thigh to ankle.
   // Transport the cross-section down the limb without twisting at the joint.
-  function sleeve(isArm, skin, mass, front, s, updates) {
-    const profile = isArm
+  function sleeve(isArm, skin, mass, front, s, updates, tattoo = 0) {
+    let profile = isArm
       ? [
           [-0.28, 0.008],
           [-0.23, 0.052],
@@ -1004,9 +1022,52 @@ function buildArena(f, mount = view, sharedRenderer = null) {
           [1.95, 0.04],
           [2.05, 0.037],
         ];
-    const sides = [10, 16, 22][data.quality],
+    // Subdivide only inked arms. Pigment uses the undeformed coordinates
+    // and follows each vertex through elbow bends, throws and replay.
+    if (tattoo) {
+      const rings = [];
+      for (let j = 0; j < profile.length - 1; j++) {
+        const [h, r] = profile[j],
+          [next, end] = profile[j + 1];
+        const steps = h < 0.87 || tattoo === 3 ? Math.ceil((next - h) * 30) : 1;
+        for (let i = 0; i < steps; i++)
+          rings.push([
+            h + ((next - h) * i) / steps,
+            r + ((end - r) * i) / steps,
+          ]);
+      }
+      rings.push(profile.at(-1));
+      profile = rings;
+    }
+    const sides = tattoo
+        ? [16, 28, 36][data.quality]
+        : [10, 16, 22][data.quality],
       g = path(profile, sides),
       obj = mesh(scene, g, skin);
+    if (tattoo) {
+      const colors = [];
+      for (const [h] of profile)
+        for (let i = 0; i <= sides; i++) {
+          const wave = Math.abs(2 * (((i / sides) * 3) % 1) - 1);
+          const bands = (h > 0.26 && h < 0.41) || (h > 0.49 && h < 0.56);
+          const arrow = (h + 0.14 * wave) % 0.29 < 0.14;
+          const inked =
+            tattoo === 1
+              ? bands
+              : tattoo === 2
+                ? h > 0.08 && h < 0.82 && arrow
+                : (h > -0.06 && h < 0.86 && (arrow || h < 0.04 || h > 0.75)) ||
+                  (h > 1.09 &&
+                    h < 1.78 &&
+                    (h < 1.2 ||
+                      h > 1.64 ||
+                      Math.cos(h * 28 + (6 * Math.PI * i) / sides) > 0.02));
+          colors.push(...(inked ? [0.085, 0.14, 0.21] : [1, 1, 1]));
+        }
+      g.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+      obj.material = skin.clone();
+      obj.material.vertexColors = true;
+    }
     obj.frustumCulled = false;
     obj.name = isArm ? "armSurface" : "legSurface";
     if (!isArm && front)
@@ -1126,12 +1187,13 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       tone = look.tone ?? skinColors[id],
       skin = mat(tone, 0x38302c, 27),
       hair = mat(
-        [3, 15].includes(id) ? 0x9b683c : id === 7 ? 0x733923 : 0x1d1513,
+        look.hairColor ??
+          ([3, 15].includes(id) ? 0x9b683c : id === 7 ? 0x733923 : 0x1d1513),
       ),
       dark = mat(0x251712),
-      trim = mat(p.s === 1 ? 0xc2f006 : 0x0ab5ed),
+      trim = mat(look.trim ?? (p.s === 1 ? 0xc2f006 : 0x0ab5ed)),
       cloth = mat(look.kit ?? (p.s === 1 ? 0x191b22 : 0x134372)),
-      glove = mat(0x101217, 0x585558, 23);
+      glove = mat(look.gloves ?? 0x101217, 0x585558, 23);
     let body = group(scene),
       head = group(scene),
       hips = group(scene),
@@ -1492,6 +1554,73 @@ function buildArena(f, mount = view, sharedRenderer = null) {
             0.027,
           );
         }
+      if (look.hair === 4) {
+        cap.material = mat(new T.Color(tone).lerp(hair.color, 0.4));
+        for (let j = -4; j <= 4; j++)
+          ball(
+            head,
+            hair,
+            j * 0.022,
+            0.157 - j * j * 0.0028,
+            0,
+            0.03,
+            0.044,
+            0.026,
+          ).rotation.z = -j * 0.13;
+      }
+      if (look.hair === 5) {
+        cap.material = mat(new T.Color(tone).lerp(hair.color, 0.25));
+        for (let j = -3; j <= 3; j++) {
+          const z = j * 0.024;
+          const ridge = ball(
+            head,
+            hair,
+            -0.006,
+            0.086 - j * j * 0.0035,
+            z,
+            0.116 - j * j * 0.003,
+            0.078 - j * j * 0.002,
+            0.011,
+          );
+          ridge.rotation.z = 0.12;
+        }
+        ball(head, hair, -0.115, 0.026, 0, 0.041, 0.045, 0.045);
+        for (let i = 0; i < 6; i++)
+          ball(
+            head,
+            hair,
+            -0.126 - 0.005 * i,
+            0.008 - 0.024 * i,
+            0.005 * (i % 2),
+            0.027 - i * 0.002,
+            0.021,
+            0.023 - i * 0.002,
+          );
+      }
+      if (look.hair === 6) {
+        for (let j = -3; j <= 3; j++)
+          ball(
+            head,
+            hair,
+            -0.104,
+            0.006,
+            0.022 * j,
+            0.034,
+            0.117 - Math.abs(j) * 0.013,
+            0.026,
+          ).rotation.z = -0.2;
+        for (let j = -2; j <= 2; j++)
+          ball(
+            head,
+            hair,
+            0.025,
+            0.135 - 0.006 * j * j,
+            0.027 * j,
+            0.078,
+            0.031,
+            0.023,
+          ).rotation.z = 0.17;
+      }
       if (look.hair != null ? look.hair === 3 : female)
         ball(head, hair, -0.105, 0.112, 0, 0.067, 0.069, 0.069);
     }
@@ -1500,7 +1629,16 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       const hand = group(scene),
         leg = group(scene),
         foot = group(scene);
-      const armSurface = sleeve(true, skin, mass, r === 1, p.s, updates),
+      const placement = look.placement ?? 1;
+      const armSurface = sleeve(
+          true,
+          skin,
+          mass * (look.arms || 1),
+          r === 1,
+          p.s,
+          updates,
+          placement === 2 || placement === r ? look.tattoo : 0,
+        ),
         legSurface = sleeve(false, skin, mass, r === 1, p.s, updates);
       leg.scale.x = leg.scale.z = mass;
       part(leg, cloth, [
@@ -1768,13 +1906,20 @@ function buildArena(f, mount = view, sharedRenderer = null) {
         return;
       }
       if (preview) {
-        const radius = Math.max(3.75, 1.9 / camera.aspect);
+        const faceView = f.focus === "face";
+        const radius = f.focus
+          ? Math.max(
+              faceView ? 1.06 : 2.08,
+              (faceView ? 0.52 : 1.19) / camera.aspect,
+            )
+          : Math.max(4.28, (f.phase === "out" ? 3.14 : 2.06) / camera.aspect);
+        const y = faceView ? 1.65 : f.focus ? 1.31 : 1.08;
         camera.position.set(
           radius * Math.cos(f.angle),
-          1.25,
+          y + 0.12,
           radius * Math.sin(f.angle),
         );
-        camera.lookAt(0, 0.98, 0);
+        camera.lookAt(faceView ? 0.13 : 0, y, 0);
         for (const wall of walls) wall.visible = false;
         renderer.render(scene, camera);
         return;

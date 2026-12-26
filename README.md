@@ -4,6 +4,12 @@
 
 <img src="dist/assets/cover.webp" width="300" alt="Jaquette de BREAKPOINT">
 
+## Version 13 · Vestiaire 3D
+
+Dans **Créer ma carrière → Personnaliser** ou **Carrière → Vestiaire**, choisis ton visage, ta carrure, ta coiffure et les couleurs de ton équipement. Place un double anneau, des chevrons ou une manchette sur un bras ou les deux. Fais tourner le modèle et utilise **Zoom** pour inspecter les détails.
+
+Dans **Tenue**, sélectionne une célébration puis touche **Tester la victoire**. Les quatre animations s’appliquent aux victoires debout. **Enregistrer** conserve les choix, fermer le vestiaire les annule. Les changements concernent le modèle 3D et préservent les statistiques et le portrait de la fiche.
+
 ## Version 12 · Trois juges
 
 Consulte **Cartes des juges** entre les rounds, sur l’écran du résultat ou dans **Palmarès**. Les trois juges pondèrent différemment les impacts, le volume de frappes et la lutte. Déplie une reprise pour examiner ses statistiques. Seuls les rounds terminés au gong sont notés. Les anciens résultats restent disponibles sans carte rétroactive.

@@ -3020,3 +3020,95 @@ html.zoomed #match .control * {
     padding: 7px 0;
   }
 }
+
+/* V13 — Vestiaire */
+#modal:has(.bpStudio) {
+  width: min(
+    820px,
+    calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 24px)
+  );
+}
+#modal .bpStudio {
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.3fr);
+  align-items: center;
+}
+#studioPanel {
+  display: grid;
+  gap: 15px;
+  min-width: 0;
+}
+.studioTabs,
+.studioTools,
+.studioChoices {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.studioTabs {
+  grid-template-columns: repeat(3, 1fr);
+}
+.studioTabs button,
+.studioTools button {
+  border: 1px solid #ffffff36;
+  background: #171c22;
+  min-height: 44px;
+  font: 19px BC;
+  text-transform: uppercase;
+}
+.studioTabs button[aria-pressed="true"] {
+  color: #101210;
+  background: var(--l);
+}
+.studioTools button {
+  font-size: 16px;
+  color: var(--l);
+}
+.studioChoices label {
+  min-width: 0;
+  align-self: end;
+}
+.studioChoices select {
+  width: 100%;
+  font-size: 16px;
+}
+#bpPreview {
+  border: 1px solid #ffffff20;
+  background: radial-gradient(ellipse at 50% 35%, #444f61, #101114 73%);
+}
+@media (orientation: landscape) and (max-height: 510px) {
+  #modal:has(.bpStudio) {
+    padding: 8px 14px;
+  }
+  #modal:has(.bpStudio) > .col {
+    gap: 6px;
+  }
+  #modal .bpStudio {
+    grid-template-columns: minmax(0, 0.69fr) minmax(0, 1.31fr);
+    gap: 12px;
+  }
+  #studioPanel {
+    gap: 6px;
+  }
+  .studioTabs button,
+  .studioTools button {
+    min-height: 36px;
+    font-size: 16px;
+  }
+  .studioNote {
+    display: none;
+  }
+  .studioChoices {
+    gap: 4px 10px;
+  }
+  .bpStudio input {
+    height: 20px;
+  }
+  #bpPreview {
+    height: clamp(113px, calc(100dvh - 175px), 230px);
+  }
+  #modal:has(.bpStudio) .act {
+    position: sticky;
+    bottom: 0;
+    min-height: 38px;
+  }
+}

@@ -735,8 +735,17 @@ const looks = {
   ],
   hair: [
     "Coiffure",
-    ["Du portrait", "Crâne rasé", "Court", "Boucles", "Chignon"],
-    [null, 0, 1, 2, 3],
+    [
+      "Du portrait",
+      "Crâne rasé",
+      "Court",
+      "Boucles",
+      "Chignon",
+      "Crête",
+      "Tresses",
+      "Mulet",
+    ],
+    [null, 0, 1, 2, 3, 4, 5, 6],
   ],
   beard: [
     "Barbe",
@@ -744,6 +753,41 @@ const looks = {
     [null, false, true],
   ],
   build: ["Carrure", ["Athlétique", "Fine", "Puissante"], [0, -0.08, 0.08]],
+  hairColor: [
+    "Couleur de cheveux",
+    ["Du portrait", "Noir", "Châtain", "Cuivre", "Blond", "Platine"],
+    [null, 0x141316, 0x543227, 0x9b4726, 0xc79956, 0xe2d9c7],
+  ],
+  arms: [
+    "Musculature des bras",
+    ["Standard", "Sèche", "Massive"],
+    [1, 0.9, 1.16],
+  ],
+  tattoo: [
+    "Tatouage",
+    ["Aucun", "Double anneau", "Chevrons", "Manchette géométrique"],
+    [0, 1, 2, 3],
+  ],
+  placement: [
+    "Emplacement",
+    ["Bras avant", "Bras arrière", "Les deux bras"],
+    [1, -1, 2],
+  ],
+  trim: [
+    "Liserés et bandes",
+    ["Citron", "Or", "Glace", "Rouge", "Noir", "Blanc"],
+    [0xc2f006, 0xffbd36, 0x53d9ff, 0xe43b45, 0x15161a, 0xf5f5ec],
+  ],
+  gloves: [
+    "Gants",
+    ["Noir", "Rouge", "Bleu", "Blanc", "Or"],
+    [0x101217, 0xb51b28, 0x134ea3, 0xeaeae5, 0xc09331],
+  ],
+  victory: [
+    "Victoire debout",
+    ["Deux bras levés", "Poing au ciel", "Main sur le cœur", "Bras ouverts"],
+    [0, 1, 2, 3],
+  ],
   kit: [
     "Tenue",
     ["Carbone", "Grenat", "Blanc cassé", "Émeraude", "Violet", "Orange"],
@@ -751,9 +795,92 @@ const looks = {
   ],
 };
 let studioSession;
+const studioGroups = [
+  ["Visage", ["tone", "hair", "hairColor", "beard"]],
+  ["Corps", ["build", "arms", "tattoo", "placement"]],
+  ["Tenue", ["kit", "trim", "gloves", "victory"]],
+];
+function studioPanel(s) {
+  return (
+    '<div class="studioTabs">' +
+    studioGroups
+      .map(([title], i) =>
+        btn(title, "studioTab(" + i + ")", "", "aria-pressed=" + (s.tab === i)),
+      )
+      .join("") +
+    '</div><div class="studioChoices">' +
+    studioGroups[s.tab][1]
+      .map((key) => {
+        const [label, items, values] = looks[key];
+        return select(
+          label,
+          items,
+          Math.max(0, values.indexOf(s.look[key])),
+          "changeLook('" + key + "',+this.value)",
+        );
+      })
+      .join("") +
+    '</div><div class="studioTools">' +
+    btn(s.zoom ? "Vue entière" : "Zoom", "studioZoom()") +
+    btn("Tester la victoire", "previewVictory()") +
+    "</div>"
+  );
+}
+function studioTab(index) {
+  const s = studioSession;
+  if (!s) return;
+  s.tab = index;
+  $("#studioPanel").innerHTML = studioPanel(s);
+  s.zoom = false;
+  resetPose(s);
+  s.arena?.draw();
+}
+function studioZoom() {
+  const s = studioSession;
+  if (!s?.frame) return;
+  s.zoom = !s.zoom;
+  resetPose(s);
+  $("#studioPanel").innerHTML = studioPanel(s);
+  s.arena?.draw();
+}
+function resetPose(s) {
+  if (s.raf != null) cancelAnimationFrame(s.raf);
+  s.raf = null;
+  if (!s.frame) return;
+  Object.assign(s.frame, {
+    phase: "live",
+    delay: 1.55,
+    elapsed: 0.21,
+    focus: s.zoom ? (s.tab === 0 ? "face" : "chest") : null,
+  });
+}
+function previewVictory() {
+  const s = studioSession;
+  if (!s?.arena) return;
+  s.zoom = false;
+  resetPose(s);
+  $("#studioPanel").innerHTML = studioPanel(s);
+  const f = s.frame;
+  f.phase = "out";
+  f.w = true;
+  f.method = "Décision";
+  const start = performance.now();
+  function animate(now) {
+    if (studioSession !== s) return;
+    const t = Math.max(0, (now - start) / 1000);
+    f.elapsed = 0.21 + t;
+    f.delay = Math.max(0, 1.55 - t);
+    if (t >= 2.1) resetPose(s);
+    else s.raf = requestAnimationFrame(animate);
+    s.arena.draw();
+  }
+  animate(start);
+}
+
 function stopStudio() {
   const s = studioSession;
   if (!s) return;
+  resetPose(s);
   s.observer?.disconnect();
   s.arena?.dispose();
   s.renderer?.dispose();
@@ -767,21 +894,12 @@ function studio(creating = false) {
   stopStudio();
   const person = creating ? draft : data.career.f;
   const look = { ...person.look };
-  const s = (studioSession = { person, look, creating });
+  const s = (studioSession = { person, look, creating, tab: 0, zoom: false });
   pop(
     "Vestiaire",
-    '<div class="bpStudio"><div><div id="bpPreview"></div><label>Angle de vue<input type="range" min="-180" max="180" value="28" oninput="turnModel(+this.value)"></label></div><div class="col">' +
-      Object.entries(looks)
-        .map(([key, [label, items, values]]) =>
-          select(
-            label,
-            items,
-            Math.max(0, values.indexOf(look[key])),
-            "changeLook('" + key + "',+this.value)",
-          ),
-        )
-        .join("") +
-      "</div></div><small>Ces choix modifient ton modèle en combat. Ta fiche conserve le portrait choisi.</small>" +
+    '<div class="bpStudio"><div><div id="bpPreview"></div><label>Angle de vue<input type="range" min="-180" max="180" value="28" oninput="turnModel(+this.value)"></label></div><div id="studioPanel">' +
+      studioPanel(s) +
+      '</div></div><small class="studioNote">Apparence 3D uniquement. Ton portrait et tes statistiques restent identiques.</small>' +
       act("Enregistrer", "keepLook()"),
   );
   const mount = $("#bpPreview");
@@ -836,6 +954,7 @@ function drawLook() {
   }
 }
 function changeLook(key, index) {
+  resetPose(studioSession);
   studioSession.look[key] = looks[key][2][index];
   drawLook();
 }
