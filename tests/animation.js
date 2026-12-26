@@ -299,3 +299,39 @@ for (const sign of [-1, 1]) {
 console.log(
   "V15 · Appuis avant et arrière, fatigue, direction des impacts et repli au sol vérifiés.",
 );
+
+// V20. Five distinct guards, feet planted and identical poses in a replay.
+{
+  const f = duel(),
+    p = f.a;
+  f.elapsed = 0.68;
+  const poses = [];
+  for (let style = 0; style < 5; style++) {
+    p.p = fighter(0, style);
+    const now = pose(f, p);
+    const later = pose({ ...f, elapsed: 0.88 }, p);
+    const slow = pose({ ...f, phase: "replay", visualPhase: "live" }, p);
+    assert.deepEqual(now, slow);
+    assert.deepEqual(
+      now.legs.map((l) => l.foot),
+      later.legs.map((l) => l.foot),
+    );
+    assert(now.arms[0].hand.distanceTo(later.arms[0].hand) > 0.001);
+    poses.push(now);
+  }
+  assert.equal(new Set(poses.map((x) => x.arms[0].hand.y)).size, 5);
+  assert(poses[1].arms[0].hand.y > poses[2].arms[0].hand.y + 0.13);
+  assert(poses[2].hip.y < poses[4].hip.y);
+  for (const k of ["j", "k", "o", "l", "i"]) {
+    const [, d, h] = attacks[k];
+    p.action = { k, t: h, d, h, aim: 0 };
+    const hit = pose(f, p);
+    assert(Math.abs(hit.pelvis) > 0.1);
+    p.action.t = d;
+    const end = pose(f, p);
+    p.action = null;
+    const rest = pose(f, p);
+    assert(Math.abs(end.pelvis - rest.pelvis) < 1e-6);
+    assert(end.head.distanceTo(rest.head) < 1e-6);
+  }
+}

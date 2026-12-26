@@ -3044,10 +3044,51 @@ html.zoomed #match .control * {
   gap: 8px;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.studioTabs {
-  grid-template-columns: repeat(3, 1fr);
+.studioTabs,
+.studioTools,
+.studioStrikeChoices {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
+.studioStrikeChoices {
+  display: grid;
+  gap: 7px;
+}
+.studioStrikeHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.studioStrikeHead strong {
+  text-transform: uppercase;
+  color: var(--l);
+  font: clamp(20px, 3vw, 30px) BC;
+}
+.strikeTrack {
+  background: #ffffff22;
+  height: 3px;
+  overflow: hidden;
+}
+.strikeTrack i {
+  display: block;
+  height: 100%;
+  background: var(--l);
+  transform-origin: left;
+}
+
+.studioTools .studioStrikeOpen {
+  border-color: var(--l);
+}
+.studioStrikeChoices button,
+.studioStrikeHead button,
+.studioTools button {
+  padding-inline: 6px;
+  line-height: 1.04;
+}
+
 .studioTabs button,
+.studioStrikeHead button,
+.studioStrikeChoices button,
 .studioTools button {
   border: 1px solid #ffffff36;
   background: #171c22;
@@ -3055,7 +3096,8 @@ html.zoomed #match .control * {
   font: 19px BC;
   text-transform: uppercase;
 }
-.studioTabs button[aria-pressed="true"] {
+.studioTabs button[aria-pressed="true"],
+.studioStrikeChoices button[aria-pressed="true"] {
   color: #101210;
   background: var(--l);
 }
@@ -3090,6 +3132,8 @@ html.zoomed #match .control * {
     gap: 6px;
   }
   .studioTabs button,
+  .studioStrikeHead button,
+  .studioStrikeChoices button,
   .studioTools button {
     min-height: 36px;
     font-size: 16px;

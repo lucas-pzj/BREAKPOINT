@@ -138,6 +138,87 @@
     create();
     draftPick(id);
     studio(true);
+    // The preview owns its animation and never advances the current fight.
+    const saveBefore = localStorage.getItem("cvgmma1");
+    const fighterBefore = JSON.stringify(draft);
+    const liveBefore = JSON.stringify(frame(F));
+    // The test document doubles as every DOM element, including hidden menus.
+    const wasHidden = document.hidden;
+    document.hidden = false;
+    const callbacks = new Map();
+    let seq = 0;
+    globalThis.requestAnimationFrame = (fn) => {
+      callbacks.set(++seq, fn);
+      return seq;
+    };
+    globalThis.cancelAnimationFrame = (id) => callbacks.delete(id);
+    const renderNext = (now) => {
+      assert.equal(callbacks.size, 1);
+      const [id, fn] = callbacks.entries().next().value;
+      callbacks.delete(id);
+      fn(now);
+    };
+    turnModel(-41);
+    const initialPose = pixels;
+    previewVictory();
+    previewStrikes();
+    const session = studioSession;
+    assert.equal(callbacks.size, 1);
+    assert.equal(session.strikes.speed, 0.5);
+    assert.equal(session.frame.demo, true);
+    assert.equal(session.strikes.label, "Jab");
+    const time = performance.now();
+    renderNext(time + 1100);
+    assert.equal(session.strikes.label, "Crochet");
+    renderNext(time + 2650);
+    assert.equal(session.strikes.label, "High kick");
+    strikeControl("speed");
+    assert.equal(session.strikes.speed, 1);
+    for (const k of studioMoves) {
+      chooseStrike(k);
+      strikeControl("impact");
+      const f = session.frame;
+      assert.equal(callbacks.size, 0);
+      assert.equal(f.a.action.k, k);
+      assert.equal(f.a.action.t, attacks[k][2]);
+      assert.equal(strikeMotion(f.a.action).drive, 1);
+      assert.equal(f.a.energy, 100);
+      assert.equal(f.a.shots, 0);
+      const hitPose = pose(f, f.a);
+      const shot = pixels;
+      turnModel(132);
+      assert(pixels.some((v, i) => shot[i] !== v));
+      turnModel(73);
+      assert.deepEqual(pixels, shot);
+      assert.deepEqual(pose(f, f.a), hitPose);
+      strikeControl("play");
+      assert.equal(callbacks.size, 1);
+      strikeControl("play");
+      assert.equal(callbacks.size, 0);
+    }
+    endStrikes();
+    assert.equal(session.frame.a.action, null);
+    assert.equal(session.frame.b.x, 1.8);
+    assert.equal(session.frame.angle, (-41 * Math.PI) / 180);
+    assert.deepEqual(pixels, initialPose);
+    assert.equal(JSON.stringify(draft), fighterBefore);
+    assert.equal(localStorage.getItem("cvgmma1"), saveBefore);
+    assert.equal(JSON.stringify(frame(F)), liveBefore);
+    previewStrikes();
+    document.hidden = true;
+    renderNext(performance.now() + 100);
+    document.hidden = false;
+    assert(session.strikes.paused);
+    assert.equal(callbacks.size, 0);
+    strikeControl("play");
+    const lateFrame = [...callbacks.values()][0];
+    stopStudio();
+    lateFrame(performance.now());
+    assert.equal(callbacks.size, 0);
+    document.hidden = wasHidden;
+    delete globalThis.requestAnimationFrame;
+    delete globalThis.cancelAnimationFrame;
+    studio(true);
     for (const group of [0, 1, 2]) {
       studioTab(group);
       studioZoom();
@@ -196,6 +277,9 @@
     );
     assert.deepEqual(data.career.f.s, saved.s);
   }
+  console.log(
+    "V20 · Combo, cinq frappes, arrêt sur impact, rotation, reprise et sortie du vestiaire vérifiés.",
+  );
   draft = oldDraft;
   data = JSON.parse(snapshot);
   save();

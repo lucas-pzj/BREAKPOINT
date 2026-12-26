@@ -4,6 +4,16 @@
 
 <img src="dist/assets/cover.webp" width="300" alt="Jaquette de BREAKPOINT">
 
+## Version 20 · Les frappes au vestiaire
+
+Dans **Carrière → Vestiaire → Frappes**, regarde ton combattant enchaîner un jab, un crochet et un high kick. Tu peux aussi ouvrir **Personnaliser** pendant la création de ta carrière.
+
+- Choisis **Combo** ou travaille un seul geste parmi le jab, le crochet, le crochet au foie, le low kick et le high kick.
+- Appuie sur **Impact** pour figer le mouvement au moment du contact, puis déplace le curseur **Angle de vue**. **Lecture** relance le mouvement et le bouton de vitesse alterne entre le ralenti et la vitesse normale.
+- **Retour** rétablit l’angle du vestiaire. L’aperçu ne consomme ni énergie ni séance de camp. **Enregistrer** conserve tes choix d’apparence.
+
+Les 16 modèles 3D ont été retravaillés au niveau du visage, des cheveux et de la musculature. En combat, les cinq disciplines ont chacune leur garde. Observe les appuis, la rotation des hanches et la remontée de l’épaule sur le jab. Les ralentis reproduisent ces mouvements et la caméra se rapproche quand les deux adversaires réduisent la distance.
+
 ## Version 19 · Calendrier et Hall of Fame
 
 Dans **Carrière → Calendrier**, la simulation commence le 2 janvier 2027, à 21 ans. Une carrière importée garde ses résultats et son contrat. Les dates commencent à la V19. Chaque combat avance de 12 semaines. Entre deux contrats, tu peux passer 26 semaines sans gagner de séances supplémentaires.

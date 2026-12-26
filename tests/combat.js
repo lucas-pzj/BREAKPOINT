@@ -397,6 +397,7 @@ console.log(
   window.devicePixelRatio = 2;
   const oldRenderer = makeRenderer;
   let frames = 0;
+  const healthy = new WeakMap();
   makeRenderer = () => ({
     setPixelRatio: stub,
     setSize: stub,
@@ -426,7 +427,12 @@ console.log(
         if (colors) {
           surfaces++;
           assert(colors.array.every(Number.isFinite));
-          if (colors.array.some((x) => x < 0.92)) bruises++;
+          // Compare each patch to its own skin, including beard and shadows.
+          if (frames % 2 === 0) healthy.set(obj, colors.array.slice());
+          const base = healthy.get(obj);
+          assert(base);
+          if (colors.array.some((x, i) => i % 3 === 1 && x < base[i] * 0.7))
+            bruises++;
         }
       });
       assert.deepEqual([arms, legs, eyes, mouths], [4, 4, 4, 2]);
