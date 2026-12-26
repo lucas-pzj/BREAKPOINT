@@ -53,7 +53,7 @@ let c=data.career;for(let j=0;j<12;j++){let i=offers()[0].id;contract(i);assert(
 assert.equal(tier(),5);assert.equal(c.belts.length,1);console.log('Career',c.w,c.cash,c.belts);
 for(const i of [0,12]){choose(i);setup(1);makeTour();for(let j=0;j<3;j++){let f=init(...data.tour.a);endFight(true,'KO')}assert(!data.tour)}assert.equal(data.trophies,2);
 mode=0;
-for(let i=0;i<60;i++){let f=init(fighter(i%12),fighter((i+1)%12));data.diff=i%3;for(let j=0;j<4000&&['live','exam','intro'].includes(f.phase);j++){if(j%36===0)press(pick('jkliujkoe'));tick(f,1/60);if(j%35===0){let a=pose(f,f.a);assert(isFinite(a.arms[1].elbow.x));assert(isFinite(a.legs[0].knee.y))}}assert(f.phase==='out');assert(f.method);assert(f.a.energy>=0&&f.b.energy>=0)}
+for(let i=0;i<60;i++){let f=init(fighter(i%12),fighter((i+1)%12));data.diff=i%3;for(let j=0;j<12000&&f.phase!=='out';j++){if(f.phase==='break')nextRound();if(j%36===0)press(pick('jkliujkoe'));tick(f,1/60);if(j%35===0){let a=pose(f,f.a);assert(isFinite(a.arms[1].elbow.x));assert(isFinite(a.legs[0].knee.y))}}assert(f.phase==='out');assert(f.method);assert(f.a.energy>=0&&f.b.energy>=0)}
 console.log('Simulations',data.log.slice(0,60).map(x=>x.method).reduce((a,v)=>(a[v]=(a[v]||0)+1,a),{}));
 `.replace("docTest=", ""),
   context,
@@ -62,6 +62,7 @@ console.log('Simulations',data.log.slice(0,60).map(x=>x.method).reduce((a,v)=>(a
 vm.runInNewContext(fs.readFileSync("tests/combat.js", "utf8"), context, {
   filename: "tests/combat.js",
 });
+vm.runInNewContext(fs.readFileSync("tests/judges.js","utf8"),context,{filename:"tests/judges.js"});
 vm.runInNewContext(fs.readFileSync("tests/movement.js", "utf8"), context, {
   filename: "tests/movement.js",
 });

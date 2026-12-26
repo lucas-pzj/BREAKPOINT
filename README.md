@@ -4,6 +4,12 @@
 
 <img src="dist/assets/cover.webp" width="300" alt="Jaquette de BREAKPOINT">
 
+## Version 12 · Trois juges
+
+Consulte **Cartes des juges** entre les rounds, sur l’écran du résultat ou dans **Palmarès**. Les trois juges pondèrent différemment les impacts, le volume de frappes et la lutte. Déplie une reprise pour examiner ses statistiques. Seuls les rounds terminés au gong sont notés. Les anciens résultats restent disponibles sans carte rétroactive.
+
+Le verdict dépend des totaux de chaque juge. Une victoire peut être unanime, partagée ou majoritaire. BREAKPOINT utilise une règle maison si aucun coin ne gagne deux cartes. Une prolongation de 30 secondes est ajoutée et renouvelée si nécessaire, y compris en tournoi.
+
 ## Version 11 · Médecin de cage
 
 À mesure que les frappes passent la garde, les deux côtés du visage évoluent séparément. La sueur augmente avec la durée et les efforts. Le bilan en pause et à la fin du combat détaille les marques visibles.
