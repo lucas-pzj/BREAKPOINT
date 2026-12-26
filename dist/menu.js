@@ -120,8 +120,10 @@ try {
 function save() {
   try {
     localStorage.setItem("cvgmma1", JSON.stringify(data));
+    return true;
   } catch {
     persist = false;
+    return false;
   }
 }
 save();
@@ -385,7 +387,7 @@ function home() {
     '</div><footer><div class="row">' +
     btn(ico("keys") + "Commandes", "help()") +
     screenControl() +
-    btn("V18 · Jaquette", "cover()", "coverLink") +
+    btn("V19 · Jaquette", "cover()", "coverLink") +
     '</div><span class="state">' +
     ico("save") +
     (persist ? "Sauvegarde locale" : "Session temporaire") +
@@ -395,7 +397,7 @@ function home() {
 }
 function cover() {
   pop(
-    "BREAKPOINT · Vol. 18",
+    "BREAKPOINT · Vol. 19",
     '<img class="cover" alt="Un combattant de BREAKPOINT dans la cage" src="assets/cover.webp"><a href="assets/cover.webp" class="act" download="BREAKPOINT.webp">Télécharger la jaquette</a>',
   );
 }
@@ -786,7 +788,9 @@ function records() {
             "</div></div>",
         )
         .join("") +
-      "</div><h3>Historique des combats</h3>" +
+      "</div>" +
+      btn("Hall of Fame", "fameDesk()", "act alt") +
+      "<h3>Historique des combats</h3>" +
       (data.log
         .map(
           (m) =>
@@ -804,6 +808,7 @@ function records() {
             orgs[m.o].n +
             "<br>" +
             modes[m.m] +
+            (m.week ? " · " + eventDate(m.week) : "") +
             "</small></div>" +
             (m.card ? scoreSheet(m.card) : ""),
         )
@@ -1197,6 +1202,7 @@ function finish(win, method, f) {
     b: f.b.p.n,
     o: oid,
     m: mode,
+    week: mode === 3 ? season(c).week + 12 : null,
   });
   data.xp += xp;
   if (mode === 3) {
@@ -1212,6 +1218,7 @@ function finish(win, method, f) {
     if (c.lastReport.beltResult) extra = c.lastReport.beltResult + " · ";
     extra += earnings;
     c.contract = null;
+    advanceSeason(c, q, win, f.finishName || method);
   }
   if (mode === 1) {
     if (win && t.a.length > 2) {

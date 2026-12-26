@@ -243,6 +243,204 @@ function divisionDesk() {
   );
 }
 
+// Weeks are simulated. Older careers begin this timeline at their current
+// contract, without assigning fictional dates to completed fights.
+function season(c) {
+  const l = circuit(c);
+  return (l.season ??= { week: 0, roster: {}, retired: [], events: [] });
+}
+function eventDate(week) {
+  const d = new Date(Date.UTC(2027, 0, 2 + week * 7));
+  return d.toLocaleDateString("fr-FR", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+function ringAge(c, id = c.f.i, week = season(c).week) {
+  const entry = season(c).roster[id];
+  const start =
+    id === c.f.i ? 21 : entry ? entry.age : 24 + ((id * 7 + 3) % 14);
+  return start + Math.floor(((week - (entry?.since || 0)) * 7) / 365.2425);
+}
+function rosterName(c, id) {
+  return id === c.f.i ? c.f.n : (season(c).roster[id]?.name ?? names[id]);
+}
+function ageForm(p, age) {
+  const fatigue = clamp(age - 34, 0, 10);
+  if (!fatigue) return p;
+  const s = p.s.slice();
+  s[4] = Math.max(1, s[4] - fatigue);
+  return { ...p, s };
+}
+function nextGeneration(c, id) {
+  const l = circuit(c),
+    cal = season(c),
+    old = rosterName(c, id),
+    g = (cal.roster[id]?.gen || 0) + 1;
+  const given = (
+    id >= 12
+      ? ["Inès", "Sofia", "Kaya", "Nina", "Alma", "Zoé", "Leïla"]
+      : ["Noé", "Diego", "Rayan", "Isaac", "Adem", "Tiago", "Kenji"]
+  )[(id + g) % 7];
+  const family = [
+    "Vidal",
+    "Mori",
+    "Costa",
+    "Reyes",
+    "Mercier",
+    "Silva",
+    "Brooks",
+    "Sato",
+    "Bensaïd",
+    "Torres",
+    "Park",
+    "Vega",
+    "Diaz",
+    "Santos",
+    "Rossi",
+    "Solis",
+  ][(id + 3 * g) % 16];
+  const name = given + " " + family;
+  cal.retired.unshift({ name: old, week: cal.week, record: l.records[id] });
+  delete l.records[id];
+  cal.roster[id] = {
+    gen: g,
+    name,
+    since: cal.week,
+    age: 19 + ((id + g) % 4),
+    style: (id + g * 2) % 5,
+  };
+  for (const d of Object.values(divisions(c))) {
+    d.ratings[id] = 980;
+    d.previous.length = 0;
+  }
+  bulletin(
+    c,
+    "Relève",
+    old + " quitte la cage à 40 ans. " + name + " rejoint le circuit.",
+  );
+}
+function advanceSeason(c, q, win, method) {
+  const cal = season(c);
+  cal.week += q ? 12 : 26;
+  cal.events.unshift(
+    q
+      ? {
+          week: cal.week,
+          org: q.o,
+          foe: q.foe.n,
+          win,
+          method,
+          division: c.weight,
+        }
+      : { week: cal.week },
+  );
+  cal.events.length = Math.min(12, cal.events.length);
+  if (q) c.lastReport.week = cal.week;
+  for (const id of orderOf(c)) {
+    if (id !== c.f.i && ringAge(c, id) >= 40) nextGeneration(c, id);
+  }
+}
+function breakSeason() {
+  const c = data.career;
+  if (!c || c.contract) return;
+  advanceSeason(c);
+  save();
+  seasonDesk();
+}
+function seasonDesk() {
+  const c = data.career,
+    cal = season(c),
+    age = ringAge(c),
+    q = c.contract;
+  const history = cal.events
+    .slice(0, 12)
+    .map(
+      (e) =>
+        `<article class="entry"><em class="meta">${eventDate(e.week)}</em><p>${e.foe ? (e.win ? "Victoire" : "Défaite") + " · " + esc(e.method) + " face à " + esc(e.foe) + " · " + esc(orgs[e.org].n) + " · " + cats[e.division] : "Pause de 26 semaines"}</p></article>`,
+    )
+    .join("");
+  const veterans = cal.retired
+    .map(
+      (v, i) =>
+        `<article class="entry"><b>${esc(v.name)}</b> · ${eventDate(v.week)}${v.record ? btn("Nos duels", "rivalHistory(null," + i + ")", "meta on") : ""}</article>`,
+    )
+    .join("");
+  desk(
+    "Calendrier",
+    `<section class="beltHeader"><div><em class="meta">${eventDate(cal.week)} · ${age} ans</em><h2>${esc(c.f.n)}</h2></div><p>À partir de 35 ans, le cardio en combat baisse de 1 point par an, jusqu’à −10. Effet actuel · −${clamp(age - 34, 0, 10)}.</p></section>
+ <div class="grid stack"><section class="panel col"><em class="meta">Prochaine date · ${q ? esc(orgs[q.o].n) : "Disponible"}</em><h3>${eventDate(cal.week + 12)}</h3>
+ ${q ? "<p>" + esc(q.foe.n) + " · " + cats[c.weight] + "</p>" + act("Voir le contrat", "career()") : "<p>Chaque combat avance le calendrier de 12 semaines. Une pause fait vieillir tout le circuit sans modifier tes séances.</p>" + btn("Passer 26 semaines", "breakSeason()", "act alt")}
+ ${btn("Hall of Fame", "fameDesk()", "meta on")}
+ ${!q && c.w + c.l ? btn("Prendre ma retraite", "retireAsk()", "meta") : "<small>Retraite disponible après un combat, entre deux contrats.</small>"}</section>
+ <section class="panel"><h3>Relève du circuit</h3>${veterans || "<p>À 40 ans, tes adversaires passent le relais. Consulte leur âge dans le classement.</p>"}</section></div>
+ <h3>12 derniers événements</h3>${history || "<p>Ton calendrier démarre ici.</p>"}`,
+  );
+}
+function retireAsk() {
+  const c = data.career;
+  if (!c || c.contract || !(c.w + c.l)) return;
+  pop(
+    "Raccrocher les gants ?",
+    "<p>La carrière de " +
+      esc(c.f.n) +
+      " prendra fin définitivement. Ton bilan, tes titres et tes records resteront au Hall of Fame de ce navigateur. Tu ne pourras plus reprendre cette carrière.</p>" +
+      act("Continuer ma carrière", "modal.close()") +
+      act("Confirmer ma retraite", "retireCareer()", "alt"),
+  );
+}
+function retireCareer() {
+  const c = data.career;
+  if (!c || c.contract || !(c.w + c.l)) return;
+  const titles = Object.entries(divisions(c)).flatMap(([w, d]) =>
+    [...new Set([...d.belts, ...Object.keys(d.reigns).map(Number)])]
+      .filter((i) => d.belts.includes(i) || d.reigns[i]?.reigns)
+      .map((i) => ({
+        org: i,
+        weight: +w,
+        best: d.reigns[i]?.best || 0,
+        reigns: d.reigns[i]?.reigns || 1,
+      })),
+  );
+  (data.hall ??= []).unshift({
+    name: c.f.n,
+    i: c.f.i,
+    age: ringAge(c),
+    week: season(c).week,
+    w: c.w,
+    l: c.l,
+    fans: c.life.fans,
+    titles,
+  });
+  data.career = null;
+  if (!save()) {
+    data.career = c;
+    data.hall.shift();
+    return pop(
+      "Retraite annulée",
+      "<p>Le navigateur ne peut pas enregistrer ton palmarès. La carrière reste ouverte.</p>",
+    );
+  }
+  if (me === 16) choose(0);
+  fameDesk();
+}
+function fameDesk() {
+  show(
+    "Hall of Fame",
+    (data.hall || [])
+      .map(
+        (h) =>
+          `<section class="beltHeader"><div class="row">${pic(h.i, 70)}<div><em class="meta">${eventDate(h.week)} · ${h.age} ans</em><h2>${esc(h.name)}</h2><b>${h.w} V · ${h.l} D · ${h.fans.toLocaleString("fr")} fans</b></div></div><p>${h.titles.map((t) => esc(orgs[t.org].n) + " · " + cats[t.weight] + " · " + t.reigns + " règne(s) · Record de défenses · " + t.best).join("<br>") || "Carrière sans ceinture"}</p></section>`,
+      )
+      .join("") ||
+      "<p>Prends ta retraite depuis le calendrier pour inscrire ton nom ici.</p>",
+    3,
+    data.career ? "seasonDesk()" : "records()",
+  );
+}
+
 function orderOf(c) {
   const r = circuit(c).ratings;
   return Object.keys(r)
@@ -288,7 +486,15 @@ function offerFoe(c, i, target) {
     pool.includes(target) && c.life.records[target]
       ? target
       : pool[title ? pool.length - 1 : index];
-  return fighter(id, undefined, 46 + o.t * 7 + (title ? 6 : 0));
+  const entry = season(c).roster[id];
+  const p = fighter(id, entry?.style, 46 + o.t * 7 + (title ? 6 : 0));
+  p.n = rosterName(c, id);
+  if (entry)
+    p.look = {
+      hair: (id + entry.gen) % 4,
+      kit: entry.gen % 2 ? 0x146977 : 0x9b3449,
+    };
+  return ageForm(p, ringAge(c, id, season(c).week + 12));
 }
 function negotiate(i, target) {
   const c = data.career,
@@ -621,8 +827,9 @@ function chooseStare(j) {
   career();
 }
 function fightProfile(c) {
-  if (c.contract.scale?.plan !== 2) return c.f;
-  const s = c.f.s.slice();
+  const base = ageForm(c.f, ringAge(c, c.f.i, season(c).week + 12));
+  if (c.contract.scale?.plan !== 2) return base;
+  const s = base.s.slice();
   s[4] = Math.max(1, s[4] - 3);
   return { ...c.f, s };
 }
@@ -735,17 +942,18 @@ function lastWord(j) {
   save();
   career();
 }
-function rivalHistory(id) {
-  const r = circuit(data.career).records[id];
+function rivalHistory(id, retired) {
+  const past = season(data.career).retired[retired];
+  const r = past ? past.record : circuit(data.career).records[id];
   if (!r) return;
   pop(
-    "Duels · " + esc(names[id]),
+    "Duels · " + esc(past ? past.name : rosterName(data.career, id)),
     `<div class="between"><strong>${r.wins} V · ${r.losses} D</strong><small>Tension · ${r.heat}/100</small></div>${bar(r.heat)}` +
       ((r.history || [])
         .map(
           (
             h,
-          ) => `<article class="entry"><em class="meta">Combat n° ${h.n} · ${esc(orgs[h.org].n)}${h.title ? " · Titre" : ""}</em>
+          ) => `<article class="entry"><em class="meta">Combat n° ${h.n} · ${h.week ? eventDate(h.week) + " · " : ""} ${esc(orgs[h.org].n)}${h.title ? " · Titre" : ""}</em>
  <h3>${h.win ? "Victoire" : "Défaite"} · ${esc(h.method)} · R${h.round}</h3>
  ${h.division != null ? "<p>" + cats[h.division] + (h.beltResult ? " · " + esc(h.beltResult) : "") + "</p>" : ""}
  ${h.scale ? "<p>" + scaleSummary(h.scale) + " · " + stareLabels[h.scale.stare] + (h.fine ? " · Retenue " + euros(h.fine) : "") + "</p>" : ""}
@@ -797,6 +1005,7 @@ function settleFight(c, q, win, method, bonus, f) {
     n: c.w + c.l + 1,
     org: q.o,
     title: q.title,
+    week: season(c).week + 12,
     division: c.weight,
     beltResult,
     scale: q.scale,
@@ -844,9 +1053,9 @@ function settleFight(c, q, win, method, bonus, f) {
       bulletin(
         c,
         "Tour du monde",
-        names[first ? a : b] +
+        rosterName(c, first ? a : b) +
           " bat " +
-          names[first ? b : a] +
+          rosterName(c, first ? b : a) +
           " dans ta catégorie.",
       );
   }
@@ -1012,7 +1221,10 @@ function rankingDesk() {
             "</h3>" +
             pic(id, 45) +
             '<b class="grow">' +
-            esc(mine ? c.f.n : names[id]) +
+            esc(rosterName(c, id)) +
+            " · " +
+            ringAge(c, id) +
+            " ans" +
             (mine ? " · Toi" : "") +
             "</b><small>" +
             (delta > 0 ? "↑ " + delta : delta < 0 ? "↓ " + -delta : "–") +
@@ -1051,7 +1263,7 @@ function socialDesk() {
             '<div class="panel col"><div class="row">' +
             pic(id, 58) +
             "<div><h3>" +
-            esc(names[id]) +
+            esc(rosterName(c, id)) +
             "</h3><small>" +
             r.wins +
             " V · " +
@@ -1187,6 +1399,9 @@ function career() {
       "</h3><small>" +
       styles[q.foe.style] +
       " · " +
+      ringAge(c, q.foe.i, season(c).week + 12) +
+      " ans" +
+      " · " +
       (q.title ? titleLabel(c, q.o) + " · 5 rounds" : "3 rounds") +
       " · N° " +
       place(c, q.foe.i) +
@@ -1264,6 +1479,19 @@ function career() {
   show(
     "Road to Glory",
     hero +
+      btn(
+        "<strong>Calendrier · " +
+          eventDate(season(c).week) +
+          " · " +
+          ringAge(c) +
+          " ans</strong><span>" +
+          (q ? "Combat" : "Prochaine date") +
+          " · " +
+          eventDate(season(c).week + 12) +
+          "  →</span>",
+        "seasonDesk()",
+        "seasonStrip",
+      ) +
       '<div class="bpTabs">' +
       links +
       '</div><div class="between wrap"><h3>' +

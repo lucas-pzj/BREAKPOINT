@@ -455,3 +455,72 @@
     "V18 · Migration, huit catégories, classement, double titre, défense, pesée manquée, perte et reconquête vérifiés.",
   );
 }
+{
+  const initial = JSON.stringify(data);
+  for (const id of [1, 13]) {
+    create();
+    draftPick(id);
+    debut();
+    const c = data.career,
+      org = offers()[0].id;
+    delete c.life.season;
+    c.won[org] = 2;
+    contract(org);
+    const rival = c.contract.foe.i,
+      oldName = c.contract.foe.n;
+    assert.equal(ringAge(c), 21);
+    breakSeason();
+    retireCareer();
+    assert.equal(data.career, c);
+    assert.equal(season(c).week, 0);
+    finish(true, "KO", init(c.f, c.contract.foe));
+    assert.equal(season(c).week, 12);
+    assert.equal(data.log[0].week, 12);
+    assert.equal(season(c).events[0].foe, oldName);
+    moveDivision(4);
+    const before = c.f.s[4];
+    for (let i = 0; i < 36; i++) breakSeason();
+    assert.equal(season(c).week, 948);
+    assert.equal(ringAge(c), 39);
+    assert.equal(season(c).events.length, 12);
+    assert.notEqual(rosterName(c, rival), oldName);
+    assert.equal(c.life.records[rival], undefined);
+    const prev = season(c).retired.findIndex((v) => v.name === oldName);
+    assert(prev >= 0);
+    rivalHistory(null, prev);
+    assert(modal.innerHTML.includes(oldName));
+    assert.equal(c.life.shelves[3].ratings[rival], 980);
+    assert.equal(c.life.ratings[rival], 980);
+    assert(ringAge(c, rival) < 40);
+    contract(org);
+    assert.equal(fightProfile(c).s[4], before - 5);
+    assert.equal(c.f.s[4], before);
+    finish(false, "Décision", init(c.f, c.contract.foe));
+    for (let i = 0; i < 46; i++) advanceSeason(c);
+    assert(season(c).roster[rival].gen >= 2);
+    assert.equal(ageForm(c.f, ringAge(c)).s[4], before - 10);
+    const saved = localStorage.setItem;
+    localStorage.setItem = () => {
+      throw Error("quota");
+    };
+    retireCareer();
+    assert.equal(data.career, c);
+    localStorage.setItem = saved;
+    const total = data.hall.length;
+    retireAsk();
+    retireCareer();
+    retireCareer();
+    assert.equal(data.career, null);
+    data = JSON.parse(localStorage.getItem("cvgmma1"));
+    assert.equal(data.hall.length, total + 1);
+    assert.equal(data.hall[0].titles[0].org, org);
+    create();
+    debut();
+    assert.equal(data.hall.length, total + 1);
+  }
+  data = JSON.parse(initial);
+  save();
+  console.log(
+    "V19 · Calendrier, deux générations, anciens rivaux, cardio, retraite et sauvegarde du Hall of Fame vérifiés.",
+  );
+}

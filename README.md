@@ -4,6 +4,14 @@
 
 <img src="dist/assets/cover.webp" width="300" alt="Jaquette de BREAKPOINT">
 
+## Version 19 · Calendrier et Hall of Fame
+
+Dans **Carrière → Calendrier**, la simulation commence le 2 janvier 2027, à 21 ans. Une carrière importée garde ses résultats et son contrat. Les dates commencent à la V19. Chaque combat avance de 12 semaines. Entre deux contrats, tu peux passer 26 semaines sans gagner de séances supplémentaires.
+
+- Dès 35 ans, chaque année coûte un point de cardio en combat, avec un maximum de dix. Les statistiques d’entraînement restent intactes.
+- Les adversaires partent à 40 ans. Les recrues utilisent les modèles existants avec une nouvelle identité et leur propre classement. Les anciennes rivalités restent dans **Relève du circuit**.
+- Après au moins un combat et sans contrat en cours, tu peux confirmer ta retraite définitive. **Palmarès → Hall of Fame** conserve ton bilan, tes fans, tes titres et tes records dans ce navigateur. Remplacer directement une carrière ne l’inscrit pas au Hall of Fame.
+
 ## Version 18 · Double champion
 
 Ouvre **Carrière → Catégories** entre deux contrats. Chaque catégorie garde son bilan, son classement et sa progression dans chaque organisation. Le solde, le camp, les fans, les rivalités et le niveau du circuit restent communs.
