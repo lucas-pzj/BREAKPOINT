@@ -1638,7 +1638,8 @@ function studioPanel(s) {
       .join("") +
     '</div><div class="studioTools">' +
     btn(s.zoom ? "Vue entière" : "Zoom", "studioZoom()") +
-    btn("Tester la victoire", "previewVictory()") +
+    btn("Frappes", "previewStrikes()", "studioStrikeOpen") +
+    btn("Victoire", "previewVictory()") +
     "</div>"
   );
 }
@@ -1646,9 +1647,9 @@ function studioTab(index) {
   const s = studioSession;
   if (!s) return;
   s.tab = index;
-  $("#studioPanel").innerHTML = studioPanel(s);
   s.zoom = false;
   resetPose(s);
+  $("#studioPanel").innerHTML = studioPanel(s);
   s.arena?.draw();
 }
 function studioZoom() {
@@ -1663,12 +1664,154 @@ function resetPose(s) {
   if (s.raf != null) cancelAnimationFrame(s.raf);
   s.raf = null;
   if (!s.frame) return;
+  if (s.strikes) {
+    s.strikes = null;
+    s.frame.demo = false;
+    s.frame.a.action = null;
+    s.frame.b.x = 1.8;
+    s.frame.angle = s.savedAngle;
+    const slider = $("#studioAngle");
+    if (slider) slider.value = Math.round((s.frame.angle * 180) / Math.PI);
+  }
   Object.assign(s.frame, {
     phase: "live",
     delay: 1.55,
     elapsed: 0.21,
     focus: s.zoom ? (s.tab === 0 ? "face" : "chest") : null,
   });
+}
+// The dressing room samples the fight's animation clock in isolation. No hits,
+// stamina costs, career events or replay data are generated here.
+const studioMoves = ["j", "k", "o", "l", "i"];
+function sampleStrikes(f, key, time, impact = false) {
+  const keys = key ? [key] : ["j", "k", "i"];
+  const gap = key ? 0.44 : 0.15;
+  const span = keys.reduce((t, k) => t + attacks[k][1] + gap, 0);
+  let t = time % span;
+  for (const k of keys) {
+    const [label, d, h] = attacks[k];
+    if (t >= d + gap && k !== keys.at(-1)) {
+      t -= d + gap;
+      continue;
+    }
+    const local = impact ? h : t - gap / 2;
+    const sampled = impact ? time + h - (t - gap / 2) : time;
+    f.elapsed = 0.21 + sampled;
+    f.b.x = k === "j" ? 1.29 : k === "i" || k === "l" ? 1.4 : 1.12;
+    f.a.action = local < 0 || local > d ? null : { k, d, h, t: local, aim: 0 };
+    return { label, time: sampled, progress: (sampled % span) / span };
+  }
+}
+function strikePanel(s) {
+  const d = s.strikes;
+  return (
+    '<div class="studioStrikeHead">' +
+    btn("‹ Retour", "endStrikes()") +
+    '<strong id="strikeName"></strong></div>' +
+    '<div class="studioStrikeChoices">' +
+    ["", ...studioMoves]
+      .map((k) =>
+        btn(
+          k ? attacks[k][0] : "Combo",
+          "chooseStrike('" + k + "')",
+          "",
+          "aria-pressed=" + (k === d.key),
+        ),
+      )
+      .join("") +
+    '</div><div class="strikeTrack"><i id="strikeTime"></i></div>' +
+    '<div class="studioTools">' +
+    btn(
+      d.paused ? "Lecture" : "Pause",
+      "strikeControl('play')",
+      "",
+      "id=strikePlay",
+    ) +
+    btn(
+      d.speed === 1 ? "× 1" : "× 0,5",
+      "strikeControl('speed')",
+      "",
+      'id=strikeSpeed aria-label="Changer la vitesse de lecture"',
+    ) +
+    btn("Impact", "strikeControl('impact')") +
+    "</div>"
+  );
+}
+function drawStrike(s, impact = false) {
+  const d = s.strikes,
+    point = sampleStrikes(s.frame, d.key, d.time, impact);
+  d.time = point.time;
+  if (d.label !== point.label) {
+    $("#strikeName").textContent = point.label;
+    d.label = point.label;
+  }
+  $("#strikeTime").style.transform = "scaleX(" + point.progress + ")";
+  s.arena.draw();
+}
+function pauseStudioWhenHidden() {
+  const d = studioSession?.strikes;
+  if (d && !d.paused && (portraitMode() || document.hidden))
+    strikeControl("play");
+}
+document.addEventListener("visibilitychange", pauseStudioWhenHidden);
+verticalScreen?.addEventListener?.("change", pauseStudioWhenHidden);
+function runStrikes(s) {
+  const d = s.strikes;
+  let last = performance.now();
+  function animate(now) {
+    if (studioSession !== s || s.strikes !== d || d.paused) return;
+    pauseStudioWhenHidden();
+    if (d.paused) return;
+    d.time += (Math.max(0, now - last) * d.speed) / 1000;
+    last = now;
+    drawStrike(s);
+    s.raf = requestAnimationFrame(animate);
+  }
+  animate(last);
+}
+function chooseStrike(key) {
+  const s = studioSession;
+  if (!s?.strikes || (key && !studioMoves.includes(key))) return;
+  if (s.raf != null) cancelAnimationFrame(s.raf);
+  s.raf = null;
+  s.strikes = { key, paused: false, speed: s.strikes.speed, time: 0 };
+  $("#studioPanel").innerHTML = strikePanel(s);
+  runStrikes(s);
+}
+function strikeControl(cmd) {
+  const s = studioSession,
+    d = s?.strikes;
+  if (!d) return;
+  if (cmd === "speed") {
+    d.speed = d.speed === 1 ? 0.5 : 1;
+    $("#strikeSpeed").textContent = d.speed === 1 ? "× 1" : "× 0,5";
+    return;
+  }
+  if (s.raf != null) cancelAnimationFrame(s.raf);
+  s.raf = null;
+  d.paused = cmd === "impact" || !d.paused;
+  $("#strikePlay").textContent = d.paused ? "Lecture" : "Pause";
+  if (cmd === "impact") drawStrike(s, true);
+  else if (!d.paused) runStrikes(s);
+}
+function previewStrikes() {
+  const s = studioSession;
+  if (!s?.arena || s.strikes) return;
+  s.zoom = false;
+  resetPose(s);
+  s.savedAngle = s.frame.angle;
+  s.frame.demo = true;
+  s.strikes = { speed: 0.5 };
+  $("#studioAngle").value = 73;
+  s.frame.angle = (73 * Math.PI) / 180;
+  chooseStrike("");
+}
+function endStrikes() {
+  const s = studioSession;
+  if (!s?.strikes) return;
+  resetPose(s);
+  $("#studioPanel").innerHTML = studioPanel(s);
+  s.arena.draw();
 }
 function previewVictory() {
   const s = studioSession;
@@ -1713,7 +1856,7 @@ function studio(creating = false) {
   const s = (studioSession = { person, look, creating, tab: 0, zoom: false });
   pop(
     "Vestiaire",
-    '<div class="bpStudio"><div><div id="bpPreview"></div><label>Angle de vue<input type="range" min="-180" max="180" value="28" oninput="turnModel(+this.value)"></label></div><div id="studioPanel">' +
+    '<div class="bpStudio"><div><div id="bpPreview"></div><label>Angle de vue<input id="studioAngle" type="range" min="-180" max="180" value="28" oninput="turnModel(+this.value)"></label></div><div id="studioPanel">' +
       studioPanel(s) +
       '</div></div><small class="studioNote">Apparence 3D uniquement. Ton portrait et tes statistiques restent identiques.</small>' +
       act("Enregistrer", "keepLook()"),

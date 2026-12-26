@@ -65,7 +65,7 @@ function localPose(f, p) {
     mix(target.legs[i], from.legs[i], ["thigh", "knee", "foot"]);
     mix(target.arms[i], from.arms[i], ["shoulder", "elbow", "hand"]);
   }
-  for (const key of ["twist", "tilt"])
+  for (const key of ["twist", "tilt", "pelvis", "toe", "pivot"])
     target[key] += (from[key] - target[key]) * (1 - blend);
   if (prev.technique) projectPose(f, p, target, from, blend);
   return target;
@@ -289,7 +289,31 @@ function stance(f, p) {
     yaw = u && !f.ground ? shortestAngle(u.aim - f.spin) * A : 0,
     breath = (0.017 + 0.013 * tired) * Math.sin(t * 5 + s) - bounce,
     guard = +p.guard,
+    // Reconstruct weight shifts from the clock without changing combat state.
+    style = p.p.style,
+    atRest = f.studio && !f.demo && f.phase === "live",
+    standing = !(
+      atRest ||
+      f.walkout ||
+      f.exam ||
+      f.clinch ||
+      f.ground ||
+      (f.phase === "replay"
+        ? f.visualPhase === "out"
+        : ["out", "result"].includes(f.phase))
+    ),
+    idle = standing
+      ? (1 - A) * (1 - guard) * clamp(1 - pace * 0.78 - R.force, 0, 1)
+      : 0,
+    rhythm = t * (style === 0 ? 5.8 : style === 1 ? 4.7 : 3.9) + p.p.i * 1.73,
+    sway = Math.sin(rhythm) * idle,
+    rollBack = Math.cos(rhythm * 0.5) * idle,
+    pivotLead =
+      standing && (jab || hook || kick) && !u?.feint ? motion.rotate - A : 0,
     shift =
+      (style === 2 ? 0.045 : style === 1 ? -0.036 : 0) * idle +
+      0.025 * sway -
+      0.087 * jab * clamp((1.31 - distance) / 0.25, 0, 1) +
       0.135 * (jab + hook) -
       0.058 * load -
       0.13 * R.guard -
@@ -300,6 +324,9 @@ function stance(f, p) {
       0.068 * R.follow -
       0.105 * (kick ? A : 0),
     bend =
+      (style === 2 ? 0.081 : style === 3 ? 0.042 : style === 0 ? 0.025 : 0) *
+        idle +
+      (style === 0 ? 0.023 : 0.012) * sway +
       (u?.technique === "sweep" ? 0.13 : 0.32) * shot +
       limp * 0.12 +
       0.055 * tired +
@@ -311,7 +338,8 @@ function stance(f, p) {
       0.085 * R.leg +
       0.045 * load;
   let hip = V(
-      0.028 * walk -
+      0.022 * sway +
+        0.028 * walk -
         0.044 * R.follow +
         0.05 * (jab + hook) +
         (kick ? (high ? 0.33 : 0.105) * A : 0) -
@@ -322,7 +350,12 @@ function stance(f, p) {
     chest = V(
       0.07 + shift + 0.055 * walk,
       1.395 + breath - bend,
-      0.04 * hook + 0.18 * slip + 0.11 * lateral + roll + 0.095 * R.turn,
+      (style === 0 ? 0.046 : 0.022) * rollBack +
+        0.04 * hook +
+        0.18 * slip +
+        0.11 * lateral +
+        roll +
+        0.095 * R.turn,
     ),
     neck = chest.clone().add(V(0.048, 0.1, 0)),
     head = neck
@@ -332,6 +365,10 @@ function stance(f, p) {
       ),
     twist =
       0.43 +
+      0.064 * sway +
+      (style === 0 ? 0.15 : style === 1 ? -0.17 : style === 2 ? -0.11 : 0) *
+        idle +
+      (k === "j" ? 0.19 : kick ? 0 : -0.56) * pivotLead +
       (k === "j" ? -0.21 : 0.34) * load -
       0.4 * R.turn +
       0.42 * jab -
@@ -421,6 +458,8 @@ function stance(f, p) {
     head = neck.clone().add(V(0.045, 0.093, 0));
     twist = -0.17 * Math.sin(gait);
   }
+
+  if (atRest) twist = 0;
   function joint(a, b, len, axis) {
     let delta = b.clone().sub(a),
       L = delta.length();
@@ -506,6 +545,27 @@ function stance(f, p) {
           V(r * 0.207 * Math.sin(twist), -0.007, r * 0.207 * Math.cos(twist)),
         ),
       hand = V(front ? 0.46 : 0.23, front ? 1.43 : 1.515, r * 0.166);
+    if (standing) {
+      // The striking shoulder rises to the chin. The lead glove probes while
+      // the rear hand stays high, with a different resting guard per style.
+      shoulder.y += near * (front ? 0.049 : 0.035) - 0.022 * body;
+      shoulder.x += 0.018 * near;
+      hand.y +=
+        (style === 0
+          ? 0.035
+          : style === 1
+            ? 0.076
+            : style === 2
+              ? -0.106
+              : style === 3
+                ? -0.054
+                : 0) * idle;
+      hand.y += 0.015 * rollBack * r;
+      hand.x += front
+        ? (style === 1 ? 0.05 : style === 0 ? -0.029 : 0) * idle + 0.046 * sway
+        : 0.016 * rollBack;
+      hand.z += r * (style === 2 ? 0.044 : style === 0 ? -0.032 : 0) * idle;
+    }
     hand.y += breath + 0.02 * Math.sin(t * 6 + r) + r * roll * 0.6;
     hand.z += 0.093 * lateral + roll;
     hand.y -= tired * (front ? 0.165 : 0.105);
@@ -613,7 +673,11 @@ function stance(f, p) {
         else hand = V(-0.428, 0.423 + 0.05 * Math.sin(t * 19), r * 0.158);
       }
     }
-    if (f.studio && f.phase === "live") hand.set(0.17, 0.91, r * 0.31);
+    if (atRest) {
+      shoulder.y -= 0.036;
+      shoulder.z *= 0.94;
+      hand.set(0.17, 0.796, r * 0.302);
+    }
     if (out && !loser && !f.ground) {
       const progress = clamp((1.36 - f.delay) / 0.88, 0, 1);
       const blend = progress * progress * (3 - 2 * progress);
@@ -649,8 +713,12 @@ function stance(f, p) {
     let elbow = joint(
       shoulder,
       hand,
-      0.35,
-      V(-0.36, -1 + (!front ? hook * 0.85 : 0), r * (0.45 + hook)),
+      0.35 - (standing && front ? 0.029 * jab : 0),
+      V(
+        -0.36 + 0.24 * jab,
+        -1 + (!front ? hook * 0.93 : 0),
+        r * (0.45 + hook - 0.26 * jab),
+      ),
     );
     if (down && kimura && !front) elbow = V(-0.473, 0.165, -0.401);
     if (top && pin && !kimura && front) elbow = V(1.226, 0.154, 0.174);
@@ -793,7 +861,9 @@ function stance(f, p) {
         0.14 +
         hit * 0.32 -
         0.34 * crumple -
-        0.28 * slip;
+        0.28 * slip -
+        0.083 * jab -
+        0.049 * hook;
   return {
     hip,
     chest,
@@ -807,11 +877,19 @@ function stance(f, p) {
       : R.turn +
         (landing?.drift || 0) * fall * (landing?.zone === "body" ? 3 : 1),
     pivot: kick ? motion.rotate : 0,
+    toe: kick ? (high ? 0.37 : -0.4) * A - 0.32 * motion.chamber : 0,
+    pelvis: standing
+      ? 0.041 * sway +
+        0.16 * jab -
+        0.53 * hook -
+        (kick ? 0.56 * motion.rotate : 0) +
+        pivotLead * (k === "j" ? 0.16 : kick ? 0 : -0.53)
+      : 0,
     fall,
     down,
     top,
     s,
-    tilt: arriving ? -0.06 + 0.19 * salute : tilt,
+    tilt: arriving ? -0.06 + 0.19 * salute : atRest ? -0.018 : tilt,
   };
 }
 const skinColors = [
@@ -831,7 +909,6 @@ function buildArena(f, mount = view, sharedRenderer = null) {
   const vec = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z),
     Y = vec(0, 1, 0),
     axis = vec(),
-    q = new T.Quaternion(),
     mats = [],
     textures = [];
   const mat = (color, spec = 0x1b1716, shine = 28) =>
@@ -859,13 +936,15 @@ function buildArena(f, mount = view, sharedRenderer = null) {
     parent.add(o);
     return o;
   }
-  function path(profile, sides = 22) {
+  function path(profile, sides = 22, focus = 0) {
     let v = [],
       tri = [],
       uv = [];
     profile.forEach(([y, x, z = x, dx = 0], j) => {
       for (let i = 0; i <= sides; i++) {
         let a = (2 * Math.PI * i) / sides;
+        // Allocate more of the facial mesh to the eyes, mouth and nose.
+        a -= focus * Math.sin(a);
         v.push(x * Math.cos(a) + dx, y, z * Math.sin(a));
         uv.push(i / sides, j / (profile.length - 1));
         if (j && i) {
@@ -1037,10 +1116,13 @@ function buildArena(f, mount = view, sharedRenderer = null) {
     scene.add(light);
   }
   // Tint only the impacted patch of skin, following its local coordinates.
-  function bruise(mesh, key, center, radius, updates) {
+  // Bake the undamaged skin once. Replay can then seek in either direction
+  // without painting cumulative bruises over a beard or a muscle crease.
+  function bruise(mesh, key, center, radius, updates, pigment) {
     const geometry = mesh.geometry,
       pos = geometry.getAttribute("position");
     let weights = [],
+      base = new Float32Array(pos.count * 3),
       colors = new T.BufferAttribute(new Float32Array(pos.count * 3), 3);
     for (let i = 0; i < pos.count; i++) {
       const dz =
@@ -1052,6 +1134,10 @@ function buildArena(f, mount = view, sharedRenderer = null) {
         ((pos.getY(i) - center[1]) / radius[1]) ** 2 +
         (dz / radius[2]) ** 2;
       weights.push(Math.exp(-d));
+      const tone = pigment
+        ? pigment(pos.getX(i), pos.getY(i), Math.abs(pos.getZ(i)))
+        : [1, 1, 1];
+      base.set(tone, 3 * i);
     }
     geometry.setAttribute("color", colors);
     mesh.material = mesh.material.clone();
@@ -1076,7 +1162,12 @@ function buildArena(f, mount = view, sharedRenderer = null) {
             ? 0.18 + 0.82 * clamp(eyeLoad(p, Math.sign(pos.getZ(i))) / 32, 0, 1)
             : 1;
         const w = weights[i] * intensity * fraction;
-        colors.setXYZ(i, 1 - 0.49 * w, 1 - 0.94 * w, 1 - 0.23 * w);
+        colors.setXYZ(
+          i,
+          base[i * 3] * (1 - 0.49 * w),
+          base[i * 3 + 1] * (1 - 0.94 * w),
+          base[i * 3 + 2] * (1 - 0.23 * w),
+        );
       }
       colors.needsUpdate = true;
     });
@@ -1086,15 +1177,17 @@ function buildArena(f, mount = view, sharedRenderer = null) {
   function sleeve(isArm, skin, mass, front, s, updates, tattoo = 0) {
     let profile = isArm
       ? [
-          [-0.28, 0.008],
+          [-0.28, 0],
           [-0.23, 0.052],
-          [-0.14, 0.079],
+          [-0.14, 0.081],
           [0, 0.094],
-          [0.12, 0.096],
-          [0.26, 0.084],
-          [0.37, 0.078],
-          [0.52, 0.081],
-          [0.63, 0.076],
+          [0.12, 0.099],
+          [0.23, 0.094],
+          [0.31, 0.083],
+          [0.39, 0.077],
+          [0.52, 0.079],
+          [0.63, 0.075],
+          [0.71, 0.069],
           [0.77, 0.06],
           [0.87, 0.052],
           [0.955, 0.054],
@@ -1186,6 +1279,15 @@ function buildArena(f, mount = view, sharedRenderer = null) {
     const pos = g.attributes.position,
       rest = pos.array.slice();
     pos.setUsage(T.DynamicDrawUsage);
+    // The muscle bulge follows the direction of flexion as the limb bends.
+    const bulge = (h, m, r) => Math.exp(-(((h - m) / r) ** 2));
+    const anatomy = profile.map(([h]) => ({
+      bend: isArm ? 0.014 * bulge(h, 0.54, 0.18) : 0.009 * bulge(h, 1.31, 0.2),
+      span: isArm ? 0.105 * bulge(h, 0.55, 0.18) : 0.04 * bulge(h, 0.59, 0.22),
+      offset: isArm
+        ? -0.006 * bulge(h, 0.33, 0.2) + 0.005 * bulge(h, 1.31, 0.23)
+        : -0.012 * bulge(h, 0.6, 0.23) + 0.01 * bulge(h, 1.31, 0.22),
+    }));
     const first = vec(),
       second = vec(),
       center = vec(),
@@ -1202,7 +1304,10 @@ function buildArena(f, mount = view, sharedRenderer = null) {
         base.set(Math.cos(angle), 0, Math.sin(angle));
       base.addScaledVector(first, -first.dot(base)).normalize();
       bend.setFromUnitVectors(first, second);
-      const flex = 1 - first.dot(second);
+      const flex = clamp(1 - first.dot(second), 0, 2);
+      const innerX = x.crossVectors(first, base).dot(second),
+        innerZ = base.dot(second);
+      const scale = 1 / Math.max(0.32, Math.hypot(innerX, innerZ));
       for (let j = 0; j < profile.length; j++) {
         const h = profile[j][0];
         const w = clamp((h - 0.8) / 0.4, 0, 1);
@@ -1211,14 +1316,22 @@ function buildArena(f, mount = view, sharedRenderer = null) {
         z.copy(base).applyQuaternion(rot);
         if (h <= 1) center.copy(a).lerp(b, h);
         else center.copy(b).lerp(c, h - 1);
-        const shaping = isArm
-          ? 1 + 0.12 * Math.exp(-(((h - 0.49) / 0.19) ** 2)) * flex
-          : 1;
+        // Round the elbow and kneecap across the joint rather than pinching it.
+        if (h > 0.8 && h < 1.2) {
+          const ease = (1 - Math.abs(1 - h) * 5) ** 2 * 0.013;
+          center.addScaledVector(first, -ease).addScaledVector(second, ease);
+        }
+        const shape = anatomy[j];
+        const shaping = 1 + shape.span * flex;
+        const offset = mass * scale * (shape.offset + shape.bend * flex);
+        center
+          .addScaledVector(x, offset * innerX)
+          .addScaledVector(z, offset * innerZ);
         const fold = 1 - 0.11 * flex * Math.max(0, 1 - Math.abs(1 - h) * 6);
         for (let i = 0; i <= sides; i++) {
           const index = j * (sides + 1) + i;
           const dx = rest[index * 3] * mass * shaping * fold,
-            dz = rest[index * 3 + 2] * mass;
+            dz = rest[index * 3 + 2] * mass * (1 + 0.28 * shape.span * flex);
           pos.setXYZ(
             index,
             center.x + dx * x.x + dz * z.x,
@@ -1230,6 +1343,11 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       pos.needsUpdate = true;
       g.computeVertexNormals();
       weldSeam(g, sides);
+      if (isArm) {
+        const normal = g.attributes.normal;
+        for (let i = 0; i <= sides; i++)
+          normal.setXYZ(i, -first.x, -first.y, -first.z);
+      }
     };
   }
   function weldSeam(g, sides) {
@@ -1314,17 +1432,28 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       0.83,
       1.22,
     );
+    // The cervical spine turns independently when the torso leans on a kick.
+    const neckBridge = part(scene, skin, [
+      [-0.11, 0.041, 0.046],
+      [0.13, 0.081, 0.079],
+      [0.37, 0.071, 0.068],
+      [0.61, 0.067, 0.065],
+      [0.87, 0.064, 0.057],
+      [1, 0, 0],
+    ]);
+    neckBridge.scale.x = neckBridge.scale.z = 0.55 + 0.45 * build;
     // One continuous surface for the ribs, chest and abdominal wall.
     const profile = [
       [0.015, 0.079, 0.098],
       [0.17, 0.102, 0.144],
-      [0.39, 0.11, 0.153],
-      [0.58, 0.121, 0.181],
-      [0.78, 0.136, 0.214],
-      [0.94, 0.114, 0.222],
+      [0.39, 0.11, 0.158],
+      [0.58, 0.121, 0.186],
+      [0.78, 0.136, 0.221],
+      [0.94, 0.118, 0.226],
       [1.02, 0.105, 0.177],
       [1.09, 0.088, 0.09],
-      [1.25, 0.076, 0.069],
+      [1.14, 0.061, 0.062],
+      [1.17, 0, 0],
     ];
     const rings = [profile[0]];
     const steps = data.quality === 0 ? 3 : 6;
@@ -1336,37 +1465,66 @@ function buildArena(f, mount = view, sharedRenderer = null) {
         rings.push(row);
       }
     const sides = data.quality === 0 ? 28 : 48;
-    const torso = mesh(body, path(rings, sides), skin);
+    const torso = mesh(body, path(rings, sides, 0.36), skin);
     const pos = torso.geometry.getAttribute("position");
     const bell = (v, width) => Math.exp(-((v / width) ** 2));
+    const pecEdge = (y, z) =>
+      bell(y - 0.677 - 3.1 * (z - 0.077) ** 2, 0.026) * bell(z - 0.091, 0.092);
+    const midline = (y, z) => bell(z, 0.013) * bell(y - 0.579, 0.36);
+    const abdominal = (y, z) => {
+      let depth = 0;
+      for (let j = 0; j < 3; j++)
+        depth +=
+          bell(y - 0.599 + 0.135 * j + 0.18 * z, 0.064) *
+          bell(z - 0.045, 0.044);
+      return depth;
+    };
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i),
         y = pos.getY(i),
         z = Math.abs(pos.getZ(i));
       if (x <= 0) continue;
-      let depth = 0;
-      if (!female) {
-        depth += 0.032 * bell(y - 0.815, 0.15) * bell(z - 0.091, 0.08);
-        for (let j = 0; j < 3; j++)
-          depth +=
-            0.016 * bell(y - 0.593 + 0.134 * j, 0.084) * bell(z - 0.046, 0.041);
-      }
-      depth += 0.012 * bell(y - 0.91, 0.038) * bell(z - 0.112, 0.09);
-      depth -= 0.007 * bell(y - 0.69, 0.027) * bell(z - 0.095, 0.103);
-      depth += 0.009 * bell(y - 0.565 + z * 0.55, 0.08) * bell(z - 0.134, 0.04);
-      depth += 0.008 * bell(y - 0.44, 0.24) * bell(z - 0.118, 0.036);
-      pos.setX(i, x + depth * Math.min(1, x / 0.04));
+      const rib = bell(y - 0.56 + z * 0.48, 0.067) * bell(z - 0.133, 0.038);
+      const depth =
+        (female ? 0.007 : 0.034) *
+          bell(y - 0.811, 0.134) *
+          bell(z - 0.088, 0.078) +
+        (female ? 0.008 : 0.022) * abdominal(y, z) +
+        0.013 * bell(y - 0.919, 0.042) * bell(z - 0.115, 0.085) -
+        0.008 * pecEdge(y, z) -
+        0.009 * midline(y, z) +
+        0.012 * rib +
+        0.012 * bell(y - 0.39, 0.197) * bell(z - 0.12, 0.035) +
+        0.005 *
+          bell(y - 0.53, 0.19) *
+          bell(z - 0.132, 0.034) *
+          Math.sin(61 * y + 31 * z) -
+        0.005 * bell(y - 0.228, 0.027) * bell(z, 0.014);
+      pos.setX(i, x + depth * clamp(x / 0.04, 0, 1));
     }
-    torso.geometry.computeVertexNormals();
     bruise(
       torso,
       "bodyDamage",
       [0.07, 0.43, p.s * 0.125],
       [0.12, 0.175, 0.115],
       updates,
+      (x, y, z) => {
+        const shadow =
+          x > 0
+            ? 0.27 * pecEdge(y, z) +
+              0.2 * midline(y, z) +
+              0.15 * bell(z - 0.099, 0.017) * bell(y - 0.493, 0.18) +
+              0.16 * bell(y - 0.228, 0.03) * bell(z, 0.014) -
+              0.105 * abdominal(y, z)
+            : 0.16 * bell(z, 0.02) * bell(y - 0.71, 0.34);
+        const light =
+          1 -
+          shadow * clamp(Math.abs(x) / 0.048, 0, 1) -
+          0.13 * bell(y - 1.11, 0.1);
+        return [light, light, light];
+      },
     );
-    body.scale.x = build;
-    body.scale.z = (female ? 0.86 : 1) * build;
+    hips.scale.x = build;
     hips.scale.z = build;
     // A continuous trapezius, collarbone and back, without overlapping caps.
     const rib = torso.geometry.attributes.position;
@@ -1399,49 +1557,196 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       [0.084, 0.14, 0.178],
       [0.094, 0.138, 0.177],
     ]);
-    if (female)
-      part(body, cloth, [
-        [0.53, 0.129, 0.19],
-        [0.71, 0.168, 0.218, 0.019],
-        [0.88, 0.153, 0.213, 0.015],
-        [0.98, 0.119, 0.23],
+    if (female) {
+      // Continuous fabric from the elastic band up to the shoulder straps.
+      const top = mesh(
+        body,
+        path(
+          [
+            [0.494, 0.133, 0.188, 0.003],
+            [0.554, 0.141, 0.196, 0.006],
+            [0.684, 0.155, 0.218, 0.017],
+            [0.762, 0.159, 0.229, 0.016],
+            [0.838, 0.152, 0.232, 0.014],
+            [0.881, 0.147, 0.238, 0.012],
+            [0.917, 0.145, 0.238, 0.011],
+            [0.948, 0.137, 0.236, 0.006],
+            [0.981, 0.129, 0.229, 0.003],
+            [1.01, 0.108, 0.186, 0],
+            [1.025, 0.087, 0.168, 0],
+          ],
+          48,
+        ),
+        cloth,
+      );
+      const fabric = top.geometry.attributes.position;
+      for (let j = 0; j < fabric.count; j++) {
+        const x = fabric.getX(j),
+          y = fabric.getY(j),
+          z = Math.abs(fabric.getZ(j));
+        const w = clamp((y - 0.835) / 0.19, 0, 1);
+        const collar = x > 0 ? 0.123 : 0.062;
+        fabric.setY(j, y - w * collar * bell(z, 0.095));
+        // Keep the back panel outside the sculpted lats and trapezius.
+        const back =
+          clamp(-x / 0.052, 0, 1) *
+          (0.012 + 0.048 * bell(z - 0.12, 0.099)) *
+          bell(y - 0.812, 0.269);
+        fabric.setX(j, x + w * 0.014 * Math.sign(x) * bell(z, 0.088) - back);
+      }
+      top.geometry.computeVertexNormals();
+      weldSeam(top.geometry, 48);
+      part(body, ink, [
+        [0.492, 0.135, 0.19, 0.003],
+        [0.559, 0.144, 0.199, 0.006],
       ]);
-    if (female)
-      for (const r of [1, -1])
-        box(body, cloth, 0.064, 0.99, r * 0.133, 0.12, 0.14, 0.048);
-    const jaw = 0.91 + (id % 5) * 0.043,
-      cheek = 0.975 + (id % 3) * 0.026;
-    const face = mesh(
-      head,
-      path(
-        [
-          [-0.125, 0.008, 0.021, 0.065],
-          [-0.117, 0.042, 0.042, 0.047],
-          [-0.097, 0.07, 0.069 * jaw, 0.025],
-          [-0.082, 0.083, 0.078 * jaw, 0.016],
-          [-0.064, 0.096, 0.082 * jaw, 0.009],
-          [-0.041, 0.101, 0.087 * cheek, 0.004],
-          [-0.018, 0.107, 0.094 * cheek, 0.001],
-          [-0.006, 0.108, 0.094, 0.001],
-          [0.009, 0.101, 0.09, 0],
-          [0.023, 0.109, 0.094, -0.002],
-          [0.047, 0.107, 0.094, -0.005],
-          [0.077, 0.098, 0.087, -0.006],
-          [0.103, 0.078, 0.074, -0.008],
-          [0.124, 0.05, 0.052, -0.011],
-          [0.134, 0, 0],
-        ],
-        30,
-      ),
-      skin,
+      part(body, trim, [
+        [0.504, 0.138, 0.195, 0.004],
+        [0.519, 0.14, 0.196, 0.005],
+      ]);
+      for (const r of [-1, 1]) {
+        part(body, cloth, [
+          [0.854, 0.104, 0.039, -0.005],
+          [0.924, 0.135, 0.038, -0.012],
+          [1, 0.129, 0.037, -0.009],
+          [1.034, 0.115, 0.036, -0.011],
+          [1.068, 0.093, 0.033, -0.012],
+          [1.091, 0.032, 0.029, -0.007],
+          [1.094, 0, 0, -0.007],
+        ]).position.z = 0.119 * r;
+      }
+    }
+    const jaw = (female ? 0.89 : 0.98) + ((id % 5) - 2) * 0.04,
+      cheek = 0.985 + (id % 3) * 0.021,
+      beard = look.beard ?? [0, 1, 3, 4, 7, 11].includes(id),
+      bridge = (female ? 0.87 : 1) + ((id % 4) - 1.5) * 0.065,
+      faceSides = [36, 48, 64][data.quality];
+    // Profile from the chin to the crown. The back of the skull stays rounded
+    // while the front is shaped locally with paired orbital and cheek contours.
+    const skull = [
+      [-0.124, 0, 0, 0.068],
+      [-0.12, 0.032, 0.033, 0.052],
+      [-0.11, 0.055, 0.052 * jaw, 0.038],
+      [-0.094, 0.073, 0.065 * jaw, 0.024],
+      [-0.081, 0.084, 0.074 * jaw, 0.014],
+      [-0.069, 0.092, 0.079 * jaw, 0.008],
+      [-0.057, 0.098, 0.081 * jaw, 0.004],
+      [-0.046, 0.102, 0.083 * jaw, 0.002],
+      [-0.035, 0.104, 0.085 * cheek, 0],
+      [-0.026, 0.106, 0.088 * cheek, -0.001],
+      [-0.017, 0.107, 0.09 * cheek, -0.002],
+      [-0.005, 0.108, 0.091, -0.003],
+      [0.006, 0.109, 0.09, -0.004],
+      [0.016, 0.109, 0.09, -0.004],
+      [0.026, 0.11, 0.091, -0.004],
+      [0.042, 0.11, 0.092, -0.005],
+      [0.064, 0.106, 0.091, -0.006],
+      [0.089, 0.096, 0.084, -0.008],
+      [0.108, 0.081, 0.073, -0.009],
+      [0.124, 0.057, 0.055, -0.01],
+      [0.134, 0.032, 0.032, -0.011],
+      [0.138, 0, 0, -0.011],
+    ];
+    const rows = [skull[0]];
+    const count = [1, 2, 3][data.quality];
+    for (let j = 1; j < skull.length; j++) {
+      const n = j === 1 || j === skull.length - 1 ? 1 : count;
+      for (let k = 1; k <= n; k++) {
+        const a = skull[j - 1],
+          b = skull[j];
+        // Interpolate smoothly between skull rings, including the cheeks.
+        const t = k / n;
+        rows.push(
+          b.map((v, i) => {
+            if (!i || k === n) return a[i] + (v - a[i]) * t;
+            const before = skull[j - 2][i],
+              after = skull[j + 1][i];
+            return (
+              a[i] +
+              t *
+                (v -
+                  before +
+                  (2 * before - 5 * a[i] + 4 * v - after) * t +
+                  (-before + 3 * a[i] - 3 * v + after) * t * t) *
+                0.5
+            );
+          }),
+        );
+      }
+    }
+    const face = mesh(head, path(rows, faceSides, 0.67), skin);
+    const skinPos = face.geometry.attributes.position;
+    const orbit = (y, z) => bell(y - 0.006, 0.013) * bell(z - 0.038, 0.022);
+    const browLine = (z) => 0.02 + 0.006 * bell(z - 0.047, 0.023);
+    for (let i = 0; i < skinPos.count; i++) {
+      const x = skinPos.getX(i),
+        y = skinPos.getY(i),
+        z = Math.abs(skinPos.getZ(i));
+      if (x <= 0) continue;
+      let d =
+        -0.0088 * orbit(y, z) +
+        (female ? 0.004 : 0.007) *
+          bell(y - browLine(z), 0.011) *
+          bell(z - 0.037, 0.031) +
+        0.004 * bell(y + 0.015, 0.016) * bell(z - 0.054, 0.024) -
+        0.003 * bell(y + 0.043, 0.02) * bell(z - 0.063, 0.022) +
+        0.005 * bell(y + 0.057, 0.019) * bell(z, 0.036) +
+        0.006 * bell(y + 0.099, 0.014) * bell(z, 0.035) -
+        0.003 * bell(y + 0.078, 0.006) * bell(z, 0.024);
+      d +=
+        bridge *
+        (0.017 * bell(y + 0.006, 0.031) * bell(z, 0.011) +
+          0.022 * bell(y + 0.024, 0.01) * bell(z, 0.014) +
+          0.012 * bell(y + 0.03, 0.008) * bell(z - 0.014, 0.009));
+      skinPos.setX(i, x + d * clamp(x / 0.047, 0, 1));
+    }
+    face.geometry.computeVertexNormals();
+    weldSeam(face.geometry, faceSides);
+    const hairTone = ["r", "g", "b"].map(
+      (c) => hair.color[c] / Math.max(0.001, skin.color[c]),
     );
-    weldSeam(face.geometry, 30);
     bruise(
       face,
       "headDamage",
       [0.077, -0.009, 0.065 * p.s],
       [0.07, 0.045, 0.06],
       updates,
+      (x, y, z) => {
+        const front = clamp(x / 0.053, 0, 1);
+        const shade =
+          1 -
+          front *
+            (0.68 * orbit(y, z) +
+              0.28 * bell(y + 0.036, 0.006) * bell(z, 0.022) +
+              0.17 * bell(y + 0.042, 0.018) * bell(z - 0.062, 0.022) +
+              0.22 * bell(y + 0.077, 0.006) * bell(z, 0.024));
+        const blush = front * bell(y + 0.018, 0.025) * bell(z - 0.046, 0.033);
+        const color = [
+          shade,
+          shade * (1 - 0.12 * blush),
+          shade * (1 - 0.09 * blush),
+        ];
+        if (!beard || y > 0.005 || x < -0.05) return color;
+        const line =
+          -0.069 +
+          0.059 * clamp((0.108 - x) / 0.098, 0, 1) +
+          0.01 * bell(x - 0.027, 0.02);
+        const edge =
+          clamp((line - y + 0.006) / 0.011, 0, 1) *
+          clamp((x + 0.05) / 0.048, 0, 1);
+        const stache =
+          bell(y + 0.049 + 0.009 * bell(z - 0.029, 0.012), 0.009) *
+          bell(z, 0.047) *
+          front;
+        const lipGap = bell(y + 0.062, 0.01) * bell(z, 0.026) * front;
+        const grain = 0.98 + 0.019 * Math.sin(3157 * x + 8491 * y + 1147 * z);
+        const density = clamp(
+          Math.max(edge, stache * 1.52) * (1 - lipGap) * grain,
+          0,
+          1,
+        );
+        return color.map((v, k) => v * (1 - density) + hairTone[k] * density);
+      },
     );
 
     for (const side of [-1, 1]) {
@@ -1459,9 +1764,9 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       const cut = ball(
         head,
         mat(0x7e2727),
-        0.099,
-        0.033,
-        0.044 * side,
+        0.101,
+        0.032,
+        0.041 * side,
         0.003,
         0.002,
         0.013,
@@ -1484,7 +1789,7 @@ function buildArena(f, mount = view, sharedRenderer = null) {
           }
           shape.needsUpdate = true;
           face.geometry.computeVertexNormals();
-          weldSeam(face.geometry, 30);
+          weldSeam(face.geometry, faceSides);
         }
         cut.visible = (side > 0 ? p.rightCut : p.leftCut) >= 2;
       });
@@ -1522,109 +1827,128 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       }
     });
     const lip = mat(
-      new T.Color(tone).multiply(new T.Color(0xe99592)),
+      new T.Color(tone).multiply(new T.Color(0xd3a19b)),
       0x211d1e,
     );
-    const mouth = ball(head, dark, 0.103, -0.061, 0, 0.008, 0.005, 0.03),
-      lower = ball(head, lip, 0.102, -0.068, 0, 0.008, 0.005, 0.027),
-      gum = ball(head, white, 0.11, -0.061, 0, 0.002, 0.0025, 0.022);
+    const mouth = ball(head, dark, 0.103, -0.061, 0, 0.006, 0.003, 0.026),
+      lower = ball(head, lip, 0.103, -0.066, 0, 0.006, 0.004, 0.023),
+      gum = ball(head, white, 0.109, -0.061, 0, 0.0016, 0.0023, 0.02);
     mouth.name = "mouth";
-    const beard = look.beard ?? [0, 1, 3, 4, 7, 11].includes(id);
-    const chin = beard
-      ? part(head, hair, [
-          [-0.134, 0.038, 0.036, 0.05],
-          [-0.113, 0.073, 0.072 * jaw, 0.026],
-          [-0.085, 0.081, 0.084 * jaw, 0.018],
-          [-0.071, 0.09, 0.087 * jaw, 0.009],
-          [-0.051, 0.084, 0.09, 0.004],
-          [-0.033, 0.033, 0.095, -0.019],
-        ])
-      : null;
     updates.push((p, e) => {
-      mouth.scale.y = 0.002 + e.mouth * 0.012;
-      mouth.position.y = -0.06 - 0.007 * e.mouth;
+      mouth.scale.y = 0.0014 + e.mouth * 0.01;
+      mouth.position.y = -0.061 - 0.006 * e.mouth;
       gum.visible = e.mouth > 0.42;
-      lower.position.y = -0.066 - 0.017 * e.mouth;
-      if (chin) chin.position.y = -0.012 * e.mouth;
+      lower.position.y = -0.066 - 0.015 * e.mouth;
+      lower.position.x = 0.103 - 0.003 * e.mouth;
     });
-    part(head, skin, [
-      [-0.038, 0.008, 0.012, 0.111],
-      [-0.028, 0.02, 0.019, 0.114],
-      [-0.019, 0.018, 0.014, 0.114],
-      [0.012, 0.01, 0.011, 0.104],
-      [0.027, 0.007, 0.012, 0.099],
-    ]);
-    const bone = mat(0xc8bcb0);
+    const bone = mat(0xbab0a6);
     const iris = mat([0x704126, 0x39271d, 0x445850, 0x525f70][id % 4]);
     for (const r of [-1, 1]) {
-      ball(head, skin, 0.111, -0.029, r * 0.014, 0.012, 0.009, 0.009);
-      ball(head, dark, 0.119, -0.035, r * 0.012, 0.005, 0.002, 0.004);
+      ball(
+        head,
+        lip,
+        0.104,
+        -0.0585,
+        r * 0.009,
+        0.0054,
+        0.003,
+        0.015,
+      ).rotation.x = 0.12 * r;
       ball(
         head,
         skin,
-        -0.021,
-        -0.017,
-        0.091 * r,
-        0.02,
-        0.035,
-        0.013,
+        0.108 + 0.002 * bridge,
+        -0.029,
+        r * 0.014,
+        0.006,
+        0.005,
+        0.0064,
+      );
+      ball(
+        head,
+        dark,
+        0.113 + 0.003 * bridge,
+        -0.033,
+        r * 0.012,
+        0.003,
+        0.0016,
+        0.0042,
+      ).rotation.z = 0.37;
+      ball(
+        head,
+        skin,
+        -0.02,
+        -0.018,
+        0.089 * r,
+        0.019,
+        0.032,
+        0.012,
       ).rotation.z = -0.28;
-      ball(head, lip, -0.018, -0.015, 0.101 * r, 0.011, 0.021, 0.003);
-      ball(head, skin, -0.016, -0.022, 0.103 * r, 0.007, 0.013, 0.003);
+      ball(head, lip, -0.019, -0.016, 0.098 * r, 0.011, 0.021, 0.003);
+      ball(head, skin, -0.016, -0.022, 0.101 * r, 0.007, 0.013, 0.003);
       const eye = group(head);
       eye.name = "eye";
-      eye.position.set(0.094, 0.007, r * 0.04);
-      eye.rotation.y = -r * 0.32;
-      ball(eye, bone, 0, 0, 0, 0.007, 0.006, 0.019);
-      ball(eye, iris, 0.006, 0, -0.002 * r, 0.0035, 0.006, 0.007);
-      ball(eye, dark, 0.009, 0, -0.002 * r, 0.0015, 0.004, 0.004);
-      ball(eye, hair, 0.004, 0.005, 0, 0.003, 0.0016, 0.018);
-      ball(eye, white, 0.009, 0.002, 0, 0.001, 0.0015, 0.0015);
-      const brow = ball(
+      eye.position.set(0.085, 0.006, r * 0.037);
+      eye.rotation.y = -r * 0.415;
+      const lid = ball(
         head,
-        hair,
-        0.095,
-        0.024,
-        r * 0.043,
-        0.008,
-        0.0065,
-        0.033,
+        skin,
+        0.0855,
+        -0.0015,
+        r * 0.037,
+        0.004,
+        0.004,
+        0.017,
       );
+      lid.rotation.y = -r * 0.41;
+      ball(eye, bone, 0.0005, 0, 0, 0.006, 0.0054, 0.016);
+      ball(eye, iris, 0.005, 0.0006, -0.001 * r, 0.0018, 0.0052, 0.0057);
+      ball(eye, dark, 0.0061, 0, -0.001 * r, 0.001, 0.0031, 0.0032);
+      ball(eye, dark, 0.0045, 0.0044, 0, 0.002, 0.0011, 0.015);
+      ball(eye, white, 0.0072, 0.0014, 0.0006, 0.0006, 0.00075, 0.00075);
+      // A tapered arch follows the forehead all the way to the temple.
+      const brow = group(head);
+      brow.position.set(0.101, 0.023, r * 0.037);
       brow.rotation.order = "YXZ";
-      brow.rotation.y = -r * 0.42;
+      brow.rotation.y = -r * 0.46;
+      const arch = part(brow, hair, [
+        [-0.026, 0.001, 0.002, -0.005],
+        [-0.02, 0.003, 0.004, 0.001],
+        [-0.007, 0.004, 0.005, 0.003],
+        [0.007, 0.004, 0.004, 0.002],
+        [0.018, 0.003, 0.003, 0],
+        [0.028, 0, 0, -0.008],
+      ]);
+      arch.rotation.x = (r * Math.PI) / 2;
       updates.push((p, e) => {
         eye.scale.y = e.eye * (1 - Math.min(0.89, eyeLoad(p, r) / 84));
-        brow.position.y = 0.024 - 0.009 * e.brow;
-        brow.rotation.x = -r * (0.11 + 0.22 * e.brow);
+        brow.position.y = 0.023 - 0.005 * e.brow;
+        brow.rotation.x = -r * (0.09 + 0.18 * e.brow);
       });
-      if (beard)
-        ball(
-          head,
-          hair,
-          0.104,
-          -0.051,
-          r * 0.018,
-          0.009,
-          0.008,
-          0.022,
-        ).rotation.x = 0.19 * r;
     }
     if (look.hair != null ? look.hair !== 0 : ![5, 9, 11].includes(id)) {
       const curly =
         look.hair != null ? look.hair === 2 : [0, 2, 4, 7, 8, 10].includes(id);
+      const locks = [28, 40, 56][data.quality];
       const cap = mesh(
         head,
         path(
           [
-            [0.005, 0.11, 0.097, -0.002],
-            [0.033, 0.115, 0.099, -0.004],
-            [0.062, 0.115, 0.1, -0.005],
-            [0.093, 0.106, 0.095, -0.005],
-            [0.118, 0.091, 0.082, -0.007],
-            [0.139, 0.061, 0.061, -0.007],
-            [0.148, 0, 0],
+            [0.002, 0.109, 0.09, -0.003],
+            [0.019, 0.113, 0.095, -0.004],
+            [0.045, 0.115, 0.098, -0.005],
+            [0.064, 0.112, 0.098, -0.006],
+            [0.078, 0.111, 0.098, -0.006],
+            [0.093, 0.107, 0.096, -0.006],
+            [0.107, 0.101, 0.091, -0.007],
+            [0.119, 0.091, 0.083, -0.008],
+            [0.13, 0.076, 0.072, -0.009],
+            [0.14, 0.058, 0.055, -0.009],
+            [0.146, 0.039, 0.037, -0.009],
+            [0.15, 0.019, 0.018, -0.009],
+            [0.151, 0, 0, -0.009],
           ],
-          32,
+          locks,
         ),
         hair,
       );
@@ -1633,32 +1957,30 @@ function buildArena(f, mount = view, sharedRenderer = null) {
         const x = capPos.getX(j),
           y = capPos.getY(j),
           z = capPos.getZ(j);
-        const line = clamp(1 - y / 0.125, 0, 1);
-        const height = curly
-          ? 0.014 + 0.006 * Math.sin(x * 193) * Math.cos(157 * z)
-          : 0;
-        const tilt = 0.56 * x;
-        capPos.setY(j, y + height * (1 - line) + line * tilt);
-        if (tilt < 0)
-          capPos.setX(j, x + (Math.min(0, y - 0.042) * 0.46 * tilt) / 0.064);
+        const line = clamp(1 - y / 0.114, 0, 1);
+        const front = clamp(x / 0.085, 0, 1);
+        const sideburn =
+          bell(x - 0.02, 0.012) * bell(Math.abs(z) - 0.092, 0.014);
+        const tilt =
+          0.54 * x +
+          front *
+            (0.009 * bell(Math.abs(z) - 0.05, 0.023) - 0.004 * bell(z, 0.012)) -
+          0.03 * sideburn;
+        const curl =
+          Math.sin(x * 272 + z * 193) * Math.cos(317 * z + 101 * y) +
+          0.45 * Math.sin(x * 403 - z * 187);
+        const wave = curly
+          ? (0.01 + 0.006 * curl) * clamp((y - 0.05) / 0.045, 0, 1)
+          : 0.002 * Math.cos(z * 310 + x * 27);
+        capPos.setXYZ(
+          j,
+          x + wave * x * 5 + Math.min(0, x) * (-0.12 * line ** 3),
+          y + line * tilt + wave * (1 - line),
+          z * (1 + wave * 5),
+        );
       }
       cap.geometry.computeVertexNormals();
-      weldSeam(cap.geometry, 32);
-      if (curly)
-        for (let h = 0; h < 19; h++) {
-          const theta = h * 2.4,
-            radius = 0.082 * Math.sqrt(h / 19);
-          ball(
-            head,
-            hair,
-            radius * Math.cos(theta),
-            0.146 - 4 * radius * radius + 0.005 * Math.sin(h * 2.7),
-            0.86 * radius * Math.sin(theta),
-            0.032,
-            0.025,
-            0.027,
-          );
-        }
+      weldSeam(cap.geometry, locks);
       if (look.hair === 4) {
         cap.material = mat(new T.Color(tone).lerp(hair.color, 0.4));
         for (let j = -4; j <= 4; j++)
@@ -1733,7 +2055,8 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       const mass = build * (female ? 0.88 : 1);
       const hand = group(scene),
         leg = group(scene),
-        foot = group(scene);
+        foot = group(scene),
+        wrap = group(scene);
       const placement = look.placement ?? 1;
       const armSurface = sleeve(
           true,
@@ -1803,13 +2126,15 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       ]);
       // Flat sole, arched instep and rounded toe line.
       part(foot, skin, [
+        [-0.064, 0, 0, 0.058],
         [-0.064, 0.11, 0.041, 0.058],
         [-0.056, 0.128, 0.051, 0.062],
         [-0.034, 0.132, 0.056, 0.061],
         [-0.014, 0.126, 0.053, 0.058],
         [0.006, 0.083, 0.047, 0.023],
         [0.036, 0.051, 0.041, 0.002],
-        [0.064, 0.033, 0.032, 0],
+        [0.046, 0.033, 0.032, 0],
+        [0.054, 0, 0, 0],
       ]);
       for (let j = 0; j < 5; j++)
         ball(
@@ -1822,12 +2147,14 @@ function buildArena(f, mount = view, sharedRenderer = null) {
           0.021 - j * 0.001,
           0.014 - j * 0.001,
         );
-      part(foot, ink, [
-        [0.043, 0.045],
+      part(wrap, ink, [
+        [0.023, 0.034],
+        [0.03, 0.045],
         [0.058, 0.044],
         [0.083, 0.042],
+        [0.085, 0.033],
       ]);
-      part(foot, trim, [
+      part(wrap, trim, [
         [0.06, 0.045],
         [0.069, 0.044],
       ]);
@@ -1855,6 +2182,7 @@ function buildArena(f, mount = view, sharedRenderer = null) {
         hand,
         leg,
         foot,
+        wrap,
         sh: shadow(0.56, 0.26, 0.88),
       });
     }
@@ -1887,6 +2215,11 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       let P = pose(display, p.s === 1 ? display.a : display.b),
         { s, hip, chest } = P;
       const features = expression(f, p);
+      const inhale = Math.sin((f.walkout?.time ?? f.elapsed) * 5 + s);
+      const expansion =
+        inhale * (0.016 + 0.022 * clamp(1 - p.energy / 70, 0, 1));
+      body.scale.x = build * (1 + expansion);
+      body.scale.z = build * (female ? 0.86 : 1) * (1 + expansion * 0.42);
       for (const apply of updates) apply(p, features);
       sh.position.x = hip.x + (chest.x - hip.x) * 0.45;
       sh.position.z = hip.z + (chest.z - hip.z) * 0.45;
@@ -1895,10 +2228,11 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       const facing = (s === 1 ? 0 : Math.PI) - f.spin;
       hips.rotation.set(
         0,
-        facing - 0.09 * p.shuffle * s,
+        facing + P.pelvis - 0.09 * p.shuffle * s,
         P.down ? Math.PI / 2 : P.top ? -0.24 : P.fall * 1.14,
         "YZX",
       );
+      link(neckBridge, chest, P.head);
       link(body, hip, chest);
       body.rotateY(facing + P.twist);
       head.position.copy(P.head);
@@ -1908,7 +2242,7 @@ function buildArena(f, mount = view, sharedRenderer = null) {
         body.rotation.set(0, s === 1 ? 0 : Math.PI, 0);
         head.rotation.set(0, s === 1 ? 0 : Math.PI, -0.04, "YZX");
         for (const node of pieces)
-          node.visible = node === head || node === body;
+          node.visible = node === head || node === body || node === neckBridge;
         examFocus.copy(P.head);
         return;
       }
@@ -1925,17 +2259,25 @@ function buildArena(f, mount = view, sharedRenderer = null) {
           axis.subVectors(hand, elbow).normalize(),
         );
         l.hand.rotateY(facing);
+        // The ankle tape follows the shin even when the instep turns over.
+        l.wrap.position.copy(foot);
+        l.wrap.quaternion.setFromUnitVectors(
+          Y,
+          axis.subVectors(knee, foot).normalize(),
+        );
         l.foot.position.copy(foot);
         l.foot.rotation.set(
-          0,
+          i ? -0.95 * P.pivot : 0,
           facing +
-            (i ? 0.65 * (1 - P.pivot) : -0.1 - 1.6 * P.pivot) -
+            (i
+              ? 0.65 * (1 - P.pivot) + 0.71 * P.pelvis
+              : -0.1 - 1.6 * P.pivot) -
             p.shuffle * s * 0.24,
           P.top
             ? -1.1
             : P.down
               ? 0.65
-              : P.legs[i].pitch + (i ? -0.08 * P.pivot : 0),
+              : P.legs[i].pitch + (i ? P.toe : -0.176 * P.pivot),
           "YZX",
         );
         l.sh.position.set(foot.x, 0.011, foot.z);
@@ -1959,6 +2301,7 @@ function buildArena(f, mount = view, sharedRenderer = null) {
     previousTime = -1;
   return {
     draw() {
+      if (!mount.clientWidth || !mount.clientHeight) return;
       if (width !== mount.clientWidth || height !== mount.clientHeight) {
         width = mount.clientWidth;
         height = mount.clientHeight;
@@ -2022,19 +2365,22 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       }
       if (preview) {
         const faceView = f.focus === "face";
-        const radius = f.focus
-          ? Math.max(
-              faceView ? 1.06 : 2.08,
-              (faceView ? 0.52 : 1.19) / camera.aspect,
-            )
-          : Math.max(4.28, (f.phase === "out" ? 3.14 : 2.06) / camera.aspect);
-        const y = faceView ? 1.65 : f.focus ? 1.31 : 1.08;
+        const radius = f.demo
+          ? Math.max(3.97, 3.94 / camera.aspect)
+          : f.focus
+            ? Math.max(
+                faceView ? 0.73 : 2.08,
+                (faceView ? 0.416 : 1.19) / camera.aspect,
+              )
+            : Math.max(4.05, (f.phase === "out" ? 3.14 : 2.06) / camera.aspect);
+        const y = f.demo ? 0.982 : faceView ? 1.633 : f.focus ? 1.275 : 1.048;
+        const aimX = f.demo ? 0.315 : faceView ? 0.133 : 0;
         camera.position.set(
-          radius * Math.cos(f.angle),
-          y + 0.12,
+          aimX + radius * Math.cos(f.angle),
+          y + (faceView ? 0.015 : 0.09),
           radius * Math.sin(f.angle),
         );
-        camera.lookAt(faceView ? 0.13 : 0, y, 0);
+        camera.lookAt(aimX, y, faceView ? 0.015 : 0);
         for (const wall of walls) wall.visible = false;
         renderer.render(scene, camera);
         return;
@@ -2065,7 +2411,11 @@ function buildArena(f, mount = view, sharedRenderer = null) {
         midZ += (dropped.z - midZ) * 0.38 * collapse;
       }
       let target = Math.max(
-        (4.95 - 1.2 * ground - (f.clinch ? 0.5 : 0)) * (replay ? 0.91 : 1),
+        (4.34 +
+          0.45 * clamp((d - 1.1) / 1.45, 0, 1) -
+          0.59 * ground -
+          (f.clinch ? 0.31 : 0)) *
+          (replay ? 0.91 : 1),
         (d + 1.23 + 0.71 * ground) / (camera.aspect * 0.567),
       );
       if (close) target = Math.max(2.56, (d + 0.65) / (camera.aspect * 0.54));
@@ -2086,8 +2436,8 @@ function buildArena(f, mount = view, sharedRenderer = null) {
         (replay ? 0.14 : 0.5) *
         Math.sin(f.elapsed * 147 + 2.17 * pulse++);
       let y =
-        0.875 -
-        ground * 0.415 +
+        0.905 -
+        ground * 0.445 +
         (f.previous?.technique === "lift"
           ? 0.22 * Math.sin(blend * Math.PI)
           : 0);
