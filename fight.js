@@ -110,6 +110,14 @@ function direction(f) {
     +held.has("down") - +held.has("up") + (f.touch?.y || 0) + (f.pad?.y || 0),
   );
 }
+// Shorter lateral steps keep the feet from crossing.
+function stepCadence(p) {
+  return (
+    8.6 +
+    (4.8 * Math.abs(p.shuffle)) /
+      Math.max(0.45, Math.hypot(p.stride, p.shuffle))
+  );
+}
 function stepFeet(f, p, dt) {
   const active =
     !f.ground &&
@@ -138,24 +146,32 @@ function movePair(f, dt) {
     turn = (((vb?.side || 0) - (va?.side || 0)) * dt) / Math.max(0.76, d);
   const midAngle = f.spin + turn / 2;
   const chord = turn === 0 ? 1 : Math.sin(turn / 2) / (turn / 2);
+  const ax = a.x,
+    az = a.z,
+    bx = b.x,
+    bz = b.z;
   for (const [p, v] of [
     [a, va],
     [b, vb],
   ]) {
     if (!v) continue;
-    const x = p.x,
-      z = p.z;
     moveAlong(p, midAngle, v.forward * dt, v.side * dt * chord);
-    clipToMat(p);
+  }
+  // Measure foot travel after resolving body contact and cage constraints.
+  settle(f, 0);
+  for (const [p, v, x, z] of [
+    [a, va, ax, az],
+    [b, vb, bx, bz],
+  ]) {
+    if (!v) continue;
     const travel = Math.hypot(p.x - x, p.z - z);
-    p.steps += travel * 8.6;
+    p.steps += travel * stepCadence(p);
     p.travel += travel;
     if (travel < dt * 0.04) {
       p.stride *= 0.75;
       p.shuffle *= 0.75;
     }
   }
-  settle(f, 0);
 }
 // Pointer events drive attacks. Discard Safari's synthetic taps only on
 // those controls, never on a menu button, the pause button or replay UI.
@@ -1695,7 +1711,13 @@ function endFight(win, method) {
           : zone === "leg"
             ? 0.61
             : 0.56,
-      drift: h?.k === "j" ? -0.11 : h?.k === "i" ? 0.37 : 0.25,
+      drift: h?.push
+        ? clamp(
+            (h.k === "j" ? -0.11 : 0.09) + (0.53 * (h.lateral || 0)) / h.push,
+            -0.39,
+            0.39,
+          )
+        : 0.25,
     };
   }
   loser.action = null;
