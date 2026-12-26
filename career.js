@@ -1599,10 +1599,28 @@ const looks = {
     ["Noir", "Rouge", "Bleu", "Blanc", "Or"],
     [0x101217, 0xb51b28, 0x134ea3, 0xeaeae5, 0xc09331],
   ],
+  entrance: [
+    "Entrée",
+    [
+      "Salut au public",
+      "Garde haute",
+      "Les bras en croix",
+      "Poing sur le cœur",
+    ],
+    [0, 1, 2, 3],
+  ],
   victory: [
     "Victoire debout",
-    ["Deux bras levés", "Poing au ciel", "Main sur le cœur", "Bras ouverts"],
-    [0, 1, 2, 3],
+    [
+      "Deux bras levés",
+      "Poing au ciel",
+      "Main sur le cœur",
+      "Bras ouverts",
+      "À l’écoute du public",
+      "Poings croisés",
+      "Salut du combattant",
+    ],
+    [0, 1, 2, 3, 4, 5, 6],
   ],
   kit: [
     "Tenue",
@@ -1614,7 +1632,8 @@ let studioSession;
 const studioGroups = [
   ["Visage", ["tone", "hair", "hairColor", "beard"]],
   ["Corps", ["build", "arms", "tattoo", "placement"]],
-  ["Tenue", ["kit", "trim", "gloves", "victory"]],
+  ["Tenue", ["kit", "trim", "gloves"]],
+  ["Show", ["entrance", "victory"]],
 ];
 function studioPanel(s) {
   return (
@@ -1637,7 +1656,9 @@ function studioPanel(s) {
       })
       .join("") +
     '</div><div class="studioTools">' +
-    btn(s.zoom ? "Vue entière" : "Zoom", "studioZoom()") +
+    (s.tab === 3
+      ? btn("Entrée", "previewEntrance()")
+      : btn(s.zoom ? "Vue entière" : "Zoom", "studioZoom()")) +
     btn("Frappes", "previewStrikes()", "studioStrikeOpen") +
     btn("Victoire", "previewVictory()") +
     "</div>"
@@ -1674,6 +1695,7 @@ function resetPose(s) {
     if (slider) slider.value = Math.round((s.frame.angle * 180) / Math.PI);
   }
   Object.assign(s.frame, {
+    entrancePreview: null,
     phase: "live",
     delay: 1.55,
     elapsed: 0.21,
@@ -1812,6 +1834,24 @@ function endStrikes() {
   resetPose(s);
   $("#studioPanel").innerHTML = studioPanel(s);
   s.arena.draw();
+}
+function previewEntrance() {
+  const s = studioSession;
+  if (!s?.arena) return;
+  resetPose(s);
+  const start = performance.now();
+  function animate(now) {
+    if (studioSession !== s) return;
+    const t = Math.max(0, (now - start) / 1000);
+    if (t >= 3.5 || portraitMode() || document.hidden) resetPose(s);
+    else {
+      s.frame.elapsed = t;
+      s.frame.entrancePreview = t / 3.5;
+      s.raf = requestAnimationFrame(animate);
+    }
+    s.arena.draw();
+  }
+  animate(start);
 }
 function previewVictory() {
   const s = studioSession;

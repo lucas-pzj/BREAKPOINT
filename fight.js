@@ -358,17 +358,21 @@ function beginShow(f) {
   ring.classList.add("entrance");
   advanceShow(f, 0);
 }
+function forte(p) {
+  const best = Math.max(...p.s);
+  return stats[p.s.indexOf(best)] + " · " + best;
+}
 function showPanel(f, side) {
   const p = side === 1 ? f.a.p : f.b.p;
   const label = (p) =>
     flag(p.c) + " " + esc(country(p.c)) + " · " + styles[p.style];
   const corner = (p) =>
-    `<section>${pic(p.i)}<strong>${esc(p.n)}</strong><small>${label(p)}</small></section>`;
+    `<section>${pic(p.i)}<strong>${esc(p.n)}</strong><small>${label(p)}</small><span class="bestSkill">Atout · ${forte(p)}</span></section>`;
   const rows = stats
     .map((n, i) => {
       const a = f.a.p.s[i],
         b = f.b.p.s[i];
-      return `<div class="versusRow"><b style="--score:${a}%">${a}</b>${n}<b style="--score:${b}%">${b}</b></div>`;
+      return `<div class="versusRow" style="--row:${i}"><b class="${a > b ? "ahead" : ""}" style="--score:${a}%">${a}</b>${n}<b class="${b > a ? "ahead" : ""}" style="--score:${b}%">${b}</b></div>`;
     })
     .join("");
   const past = mode === 3 && data.career?.life?.records?.[f.b.p.i];
@@ -382,9 +386,9 @@ function showPanel(f, side) {
         ? "Tournoi"
         : series || "Face-à-face";
   const panel = side
-    ? `<div class="lowerThird"><small>${side === 1 ? "01 / Ton coin" : "02 / Adversaire"} · ${cats[weight]}</small><strong>${esc(p.n)}</strong>${label(p)}</div>`
+    ? `<div class="lowerThird"><small>${side === 1 ? "01 / Ton coin" : "02 / Adversaire"} · ${cats[weight]}</small><strong>${esc(p.n)}</strong>${label(p)}<div class="walkStat"><span>Atout</span> ${forte(p)}</div></div>`
     : `<div class="weighIn">${corner(f.a.p)}<div class="comparison"><strong>${title}</strong><small>${series ? "Duels " + past.wins + " – " + past.losses : cats[weight]} · ${f.rounds} × ${f.time} s</small>${rows}</div>${corner(f.b.p)}</div>`;
-  return `<div class="broadcast ${side ? "arrival" : "matchup"}" style="--corner:${side === -1 ? "var(--b)" : "var(--l)"}"><div class="venue"><b>BP</b> ${esc(f.o.n)} &nbsp; / &nbsp; ${esc(f.o.v)} · ${(f.spec || arenaTheme(f.o)).name}</div>${panel}<button class="skipShow" onclick="finishShow(F)">Passer  »</button><div class="showProgress"></div></div>`;
+  return `<div class="broadcast ${side ? "arrival" : "matchup"}" style="--corner:${side === -1 ? "var(--b)" : "var(--l)"}"><div class="venue"><b>BP</b><span class="signal">DIRECT</span> ${esc(f.o.n)} &nbsp; / &nbsp; ${esc(f.o.v)} · ${esc((f.spec || arenaTheme(f.o)).name)}</div>${panel}<div class="showSteps"><span class="${side === 1 ? "on" : ""}">Ton coin</span><span class="${side === -1 ? "on" : ""}">Adversaire</span><span class="${!side ? "on" : ""}">Duel</span></div><button class="skipShow" onclick="finishShow(F)">Passer  »</button><div class="showProgress"></div></div>`;
 }
 function advanceShow(f, dt) {
   const w = f.walkout,
@@ -1783,7 +1787,8 @@ function result() {
         : "setup(mode)";
   pop(
     f.w ? "Victoire" : "Défaite",
-    '<em class="tag">' +
+    `<div class="winnerStrip" style="--corner:${f.w ? "var(--l)" : "var(--b)"}">${pic((f.w ? f.a : f.b).p.i)}<div><small>Vainqueur · ${esc(f.o?.n || "BREAKPOINT")}</small><strong>${esc((f.w ? f.a : f.b).p.n)}</strong></div></div>` +
+      '<em class="tag">' +
       (f.finishName || f.method) +
       " · Round " +
       f.r +

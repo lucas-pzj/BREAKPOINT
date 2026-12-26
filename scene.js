@@ -442,8 +442,9 @@ function stance(f, p) {
     head = neck.clone().add(V(0.077 - 0.045 * hit, 0.066, 0));
     twist = 0.08 + 0.46 * jab - 0.51 * hook + 0.19 * effort;
   }
-  const arriving = f.walkout?.side === s,
-    progress = arriving ? f.walkout.progress : 0;
+  const arriving = f.walkout?.side === s || f.entrancePreview != null,
+    progress = arriving ? (f.entrancePreview ?? f.walkout.progress) : 0,
+    entrance = p.p.look?.entrance ?? (f.studio || p.s === 1 ? 0 : p.p.i % 4);
   const gait = Math.min(progress / 0.8, 1) * 6 * Math.PI,
     stride = clamp((0.81 - progress) * 12, 0, 1);
   const salute = Math.sin(Math.PI * clamp((progress - 0.58) / 0.46, 0, 1)) ** 2;
@@ -456,10 +457,13 @@ function stance(f, p) {
     chest = hip.clone().add(V(0.043, 0.525, 0.01 * Math.sin(gait)));
     neck = chest.clone().add(V(0.027, 0.077, 0));
     head = neck.clone().add(V(0.045, 0.093, 0));
-    twist = -0.17 * Math.sin(gait);
+    twist =
+      -0.17 * Math.sin(gait) +
+      (entrance === 1 ? 0.36 : entrance === 3 ? 0.24 : 0) * salute;
+    if (entrance === 3) head.y -= 0.036 * salute;
   }
 
-  if (atRest) twist = 0;
+  if (atRest && !arriving) twist = 0;
   function joint(a, b, len, axis) {
     let delta = b.clone().sub(a),
       L = delta.length();
@@ -673,7 +677,7 @@ function stance(f, p) {
         else hand = V(-0.428, 0.423 + 0.05 * Math.sin(t * 19), r * 0.158);
       }
     }
-    if (atRest) {
+    if (atRest && !arriving) {
       shoulder.y -= 0.036;
       shoulder.z *= 0.94;
       hand.set(0.17, 0.796, r * 0.302);
@@ -692,9 +696,17 @@ function stance(f, p) {
             ? front
               ? V(0.285, 1.345 + 0.03 * Math.sin(progress * 12), -0.096)
               : V(0.16, 0.88, -0.32)
-            : style === 3
-              ? V(0.15, 1.58 + pump, r * 0.822)
-              : V(0.08, 2.04, r * 0.39);
+            : style === 4
+              ? front
+                ? V(0.079, 1.63, 0.163)
+                : V(0.105, 1.79, -0.56)
+              : style === 5
+                ? V(0.35 + 0.053 * r, 1.5 + 0.05 * r, -0.143 * r)
+                : style === 6
+                  ? V(0.318, 1.46 + 0.47 * progress, r * 0.082)
+                  : style === 3
+                    ? V(0.15, 1.58 + pump, r * 0.822)
+                    : V(0.08, 2.04, r * 0.39);
       hand.lerp(target, blend);
     }
     if (arriving) {
@@ -704,9 +716,17 @@ function stance(f, p) {
         r * 0.292,
       );
       hand.lerp(
-        front || p.p.style === 4
-          ? V(0.155, 1.98, 0.342 * r)
-          : V(0.29, 1.33, 0.105 * r),
+        entrance === 1
+          ? V(front ? 0.375 : 0.248, 1.56 + 0.04 * r, 0.133 * r)
+          : entrance === 2
+            ? V(0.138, 1.51, 0.809 * r)
+            : entrance === 3
+              ? front
+                ? V(0.264, 1.323, -0.069)
+                : V(0.176, 0.907, -0.277)
+              : front || p.p.style === 4
+                ? V(0.155, 1.98, 0.342 * r)
+                : V(0.29, 1.33, 0.105 * r),
         salute,
       );
     }
@@ -889,7 +909,12 @@ function stance(f, p) {
     down,
     top,
     s,
-    tilt: arriving ? -0.06 + 0.19 * salute : atRest ? -0.018 : tilt,
+    tilt: arriving
+      ? -0.06 +
+        (entrance === 3 ? -0.285 : entrance === 1 ? -0.076 : 0.19) * salute
+      : atRest
+        ? -0.018
+        : tilt,
   };
 }
 const skinColors = [
@@ -2286,9 +2311,23 @@ function buildArena(f, mount = view, sharedRenderer = null) {
     };
   }
   const ramp = group(scene);
+  scene.userData.runway = ramp;
   box(ramp, ink, 0, -0.062, 0, 3, 0.12, 2.4);
   const runway = basic(0xc2f006);
   for (const z of [-1, 1]) box(ramp, runway, 0, 0.001, z, 3, 0.012, 0.039);
+  // Three light gates along the walk to the cage. A single shared material
+  // takes the event colour, with a white strip facing the tracking camera.
+  if (!preview) {
+    for (const x of [-1.4, -0.23, 0.94]) {
+      for (const z of [-1.14, 1.14]) {
+        box(ramp, ink, x, 1.34, z, 0.132, 2.68, 0.125);
+        box(ramp, runway, x + 0.07, 1.34, z, 0.016, 2.68, 0.064);
+        box(ramp, white, x + 0.081, 1.34, z, 0.008, 2.68, 0.013);
+      }
+      box(ramp, ink, x, 2.68, 0, 0.132, 0.146, 2.41);
+      box(ramp, runway, x + 0.069, 2.69, 0, 0.016, 0.061, 2.36);
+    }
+  }
   const rim = new T.DirectionalLight(0xc2f006, 0);
   scene.add(rim);
   scene.userData.exclude = scene.children.length;
@@ -2346,20 +2385,22 @@ function buildArena(f, mount = view, sharedRenderer = null) {
         const actor = side === 1 ? f.a : f.b,
           u = f.walkout.progress;
         ramp.position.x = -side * 5.56;
+        ramp.rotation.y = side === 1 ? 0 : Math.PI;
         rim.color.set(side === 1 ? spec.accent : spec.secondary);
         runway.color.copy(rim.color);
         rim.position.set(-side * 4, 2, -side);
         rim.intensity = 1.8 + Math.sin(u * Math.PI);
         for (const [i, w] of walls.entries())
           w.visible = i !== (side === 1 ? 2 : 6) && w.position.x * side <= 0.01;
-        const radius = 3.95 - 1.42 * u,
-          angle = 0.48 - 0.74 * u;
+        const arc = u * u * (3 - 2 * u);
+        const radius = 4.52 - 1.32 * arc,
+          angle = 0.62 - 1.01 * arc;
         camera.position.set(
           actor.x + side * radius * Math.cos(angle),
-          1.04 + 0.26 * u,
+          0.72 + 0.62 * arc,
           side * radius * Math.sin(angle),
         );
-        camera.lookAt(actor.x, 1.02 + 0.4 * u, side * 0.45);
+        camera.lookAt(actor.x, 1.02 + 0.36 * arc, side * 0.45);
         renderer.render(scene, camera);
         return;
       }
@@ -2372,7 +2413,11 @@ function buildArena(f, mount = view, sharedRenderer = null) {
                 faceView ? 0.73 : 2.08,
                 (faceView ? 0.416 : 1.19) / camera.aspect,
               )
-            : Math.max(4.05, (f.phase === "out" ? 3.14 : 2.06) / camera.aspect);
+            : Math.max(
+                4.05,
+                (f.phase === "out" || f.entrancePreview != null ? 3.14 : 2.06) /
+                  camera.aspect,
+              );
         const y = f.demo ? 0.982 : faceView ? 1.633 : f.focus ? 1.275 : 1.048;
         const aimX = f.demo ? 0.315 : faceView ? 0.133 : 0;
         camera.position.set(
@@ -2863,6 +2908,7 @@ function makeRenderer(F) {
           g.restore();
         }
       }
+      if (F.walkout?.side) scene.userData.runway.traverse(renderMesh);
       for (let i = scene.userData.exclude; i < scene.children.length; i++) {
         let o = scene.children[i];
         if (!o.visible) continue;
