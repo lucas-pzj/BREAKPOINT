@@ -364,7 +364,7 @@ function showPanel(f, side) {
   const panel = side
     ? `<div class="lowerThird"><small>${side === 1 ? "01 / Ton coin" : "02 / Adversaire"} · ${cats[weight]}</small><strong>${esc(p.n)}</strong>${label(p)}</div>`
     : `<div class="weighIn">${corner(f.a.p)}<div class="comparison"><strong>${title}</strong><small>${cats[weight]} · ${f.rounds} × ${f.time} s</small>${rows}</div>${corner(f.b.p)}</div>`;
-  return `<div class="broadcast ${side ? "arrival" : "matchup"}" style="--corner:${side === -1 ? "var(--b)" : "var(--l)"}"><div class="venue"><b>BP</b> ${esc(f.o.n)} &nbsp; / &nbsp; ${esc(f.o.v)}</div>${panel}<button class="skipShow" onclick="finishShow(F)">Passer  »</button><div class="showProgress"></div></div>`;
+  return `<div class="broadcast ${side ? "arrival" : "matchup"}" style="--corner:${side === -1 ? "var(--b)" : "var(--l)"}"><div class="venue"><b>BP</b> ${esc(f.o.n)} &nbsp; / &nbsp; ${esc(f.o.v)} · ${(f.spec || arenaTheme(f.o)).name}</div>${panel}<button class="skipShow" onclick="finishShow(F)">Passer  »</button><div class="showProgress"></div></div>`;
 }
 function advanceShow(f, dt) {
   const w = f.walkout,
@@ -407,6 +407,8 @@ function startFight(a, b, o, rounds) {
     a: combatant(a, 1),
     b: combatant(b, -1),
     o,
+    spec: arenaTheme(o, mode === 3 && !!data.career?.contract?.title),
+    roar: 0,
     rounds,
     r: 1,
     time: data.round,
@@ -954,6 +956,11 @@ function hit(p, q, m) {
   if (mode !== 2 || q !== f.a) q.hp = Math.max(0, q.hp - amount);
   const absorbed = blocked && !low;
   const force = clamp(amount / 17, 0, 1);
+  if (!absorbed)
+    f.roar = Math.min(
+      1,
+      (f.roar || 0) * 0.55 + force * (body || low ? 0.34 : 0.62),
+    );
   f.shake = absorbed ? 0.009 : (low ? 0.039 : body ? 0.048 : 0.072) * force;
   f.freeze = absorbed ? 0.012 : 0.012 + 0.05 * force + (counter ? 0.012 : 0);
   audio(
@@ -1288,6 +1295,7 @@ function tick(f, dt) {
     if (f.phase === "intro") advanceShow(f, dt);
     return;
   }
+  f.roar = (f.roar || 0) * Math.exp(-dt * 1.25);
   if (f.phase === "live" || f.phase === "out") recoil(f, dt);
   const prev = f.previous;
   if (
@@ -1295,6 +1303,7 @@ function tick(f, dt) {
     f.elapsed - prev.at < 0.44 &&
     f.elapsed + dt - prev.at >= 0.44
   ) {
+    f.roar = 1;
     f.shake = prev.technique === "lift" ? 0.075 : 0.046;
     f.freeze = 0.045;
     audio("whack", 0.9, 0.68);
@@ -1325,6 +1334,7 @@ function tick(f, dt) {
       before > 1.55 - landing.duration &&
       f.delay <= 1.55 - landing.duration
     ) {
+      f.roar = 0.86;
       f.shake = landing.wall ? 0.022 : 0.052;
       audio("whack", landing.wall ? 0.29 : 0.48, 0.59);
     }
@@ -1786,6 +1796,7 @@ function frame(f) {
     msg,
     ttl,
     shake,
+    roar: f.roar || 0,
     a: snapshot(f.a),
     b: snapshot(f.b),
     visualPhase: f.phase,
@@ -2044,8 +2055,25 @@ function drillHint(f) {
           : "Prépare ton esquive";
   return "Série " + (1 + f.drill) + "/" + drillKeys.length + " · " + label;
 }
+function arenaEnergy(f) {
+  if (f.walkout) return 0.68;
+  if ((f.phase === "replay" ? f.visualPhase : f.phase) === "out") return 1;
+  return Math.min(
+    1,
+    Math.max(
+      f.roar || 0,
+      f.lock || f.grip ? 0.76 : 0,
+      f.time <= 10 && mode !== 2 ? 0.42 : 0,
+    ) + (f.spec?.title ? 0.12 : 0),
+  );
+}
 function drawHUD(f) {
   if (f.walkout || f.exam) return;
+  if (data.sound && f.phase === "live")
+    samples.crowd.volume = Math.min(
+      1,
+      0.26 + 0.05 * (f.spec?.tier || 2) + 0.49 * arenaEnergy(f),
+    );
   positionHUD(f);
   let n = Math.max(0, Math.ceil(f.time));
   $("#timer").textContent =

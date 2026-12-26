@@ -727,6 +727,8 @@ function buildArena(f, mount = view, sharedRenderer = null) {
     scene = new T.Scene(),
     camera = new T.PerspectiveCamera(33, 1, 0.05, 60);
   mount.replaceChildren(renderer.domElement);
+  const spec = f.spec || arenaTheme(f.o),
+    audience = !preview && stands(f, mount, renderer.domElement, spec);
   const vec = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z),
     Y = vec(0, 1, 0),
     axis = vec(),
@@ -807,7 +809,7 @@ function buildArena(f, mount = view, sharedRenderer = null) {
     const ground = tex(1536, 1536, (g, w, h) => {
       let r = g.createRadialGradient(768, 768, 150, 768, 768, 840);
       r.addColorStop(0, "#e1e3e4");
-      r.addColorStop(1, "#737983");
+      r.addColorStop(1, spec.edge);
       g.fillStyle = r;
       g.fillRect(0, 0, w, h);
       for (let i = 0; i < 60000; i++) {
@@ -815,6 +817,7 @@ function buildArena(f, mount = view, sharedRenderer = null) {
         g.fillRect(rand(w), rand(h), 3, 2);
       }
       g.translate(768, 768);
+      arenaEmblem(g, spec, 1);
       g.textAlign = "center";
       g.fillStyle = "#24282b";
       g.save();
@@ -838,7 +841,7 @@ function buildArena(f, mount = view, sharedRenderer = null) {
         g.fillStyle = "#202326";
         g.font = "68px BC";
         g.fillText(f.o.n.toUpperCase(), 0, 510, 550);
-        g.fillStyle = i % 2 ? "#118daf" : "#b0c500";
+        g.fillStyle = i % 2 ? spec.secondary : spec.accent;
         g.fillRect(-170, 530, 340, 9);
       }
     });
@@ -869,17 +872,19 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       }),
       postMat = basic(0xffffff, {
         map: tex(1024, 64, (g) => {
-          g.fillStyle = "#121318";
+          g.fillStyle = spec.rail;
           g.fillRect(0, 0, 1024, 64);
           g.fillStyle = "#efefef";
           g.font = "42px BC";
           g.textAlign = "center";
           g.fillText(f.o.n.toUpperCase(), 512, 47, 780);
-          g.fillStyle = "#cdff00";
+          g.fillStyle = spec.secondary;
           g.fillText("///", 68, 46);
           g.fillText("///", 956, 46);
         }),
       });
+    const padding = basic(spec.rail),
+      strip = basic(spec.accent);
     for (let i = 0; i < 8; i++) {
       let a = (Math.PI * i) / 4,
         w = group(scene);
@@ -889,8 +894,9 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       mesh(w, planeGeo, net, 0, 1, 0, 3.38, 1.93);
       box(w, ink, 0, 1.97, 0, 3.42, 0.106, 0.114);
       mesh(w, planeGeo, postMat, 0, 1.971, 0.059, 3.38, 0.107);
-      box(w, ink, 0, 0.07, 0, 3.42, 0.14, 0.12);
-      box(w, ink, 1.678, 1, 0, 0.18, 2.05, 0.17);
+      box(w, strip, 0, 0.15, 0, 3.42, 0.022, 0.12);
+      box(w, padding, 0, 0.07, 0, 3.42, 0.14, 0.12);
+      box(w, padding, 1.678, 1, 0, 0.18 + spec.style * 0.025, 2.05, 0.17);
       let post = mesh(w, planeGeo, postMat, 1.675, 1, 0.09, 1.9, 0.15);
       post.rotation.z = 1.57;
     }
@@ -1860,9 +1866,15 @@ function buildArena(f, mount = view, sharedRenderer = null) {
         );
         renderer.setSize(width, height, false);
       }
+      if (audience) audience(width, height);
       const side = f.walkout?.side;
       ramp.visible = !!side;
       rim.intensity = 0;
+      if (!preview && !f.walkout) {
+        rim.color.set(spec.accent);
+        rim.position.set(-2, 3, -4);
+        rim.intensity = 0.36;
+      }
       if (f.walkout && !side) return;
       models.forEach((fn) => fn());
       if (f.exam) {
@@ -1888,7 +1900,7 @@ function buildArena(f, mount = view, sharedRenderer = null) {
         const actor = side === 1 ? f.a : f.b,
           u = f.walkout.progress;
         ramp.position.x = -side * 5.56;
-        rim.color.set(side === 1 ? 0xd4ff0a : 0x43cfff);
+        rim.color.set(side === 1 ? spec.accent : spec.secondary);
         runway.color.copy(rim.color);
         rim.position.set(-side * 4, 2, -side);
         rim.intensity = 1.8 + Math.sin(u * Math.PI);
@@ -2030,6 +2042,8 @@ function flatArena(f) {
   let c = document.createElement("canvas"),
     g = c.getContext("2d");
   view.replaceChildren(c);
+  const spec = f.spec || arenaTheme(f.o),
+    crowd = stands(f, view, c, spec);
   function limb(a, b, r, color) {
     g.lineCap = "round";
     g.strokeStyle = color;
@@ -2044,6 +2058,7 @@ function flatArena(f) {
   }
   return {
     draw() {
+      crowd?.(view.clientWidth, view.clientHeight);
       c.width = view.clientWidth * 1.35;
       c.height = view.clientHeight * 1.35;
       const w = c.width,
@@ -2053,7 +2068,9 @@ function flatArena(f) {
         Y = h * 0.45 + S * 0.88;
       g.fillStyle = "#b9bbc4";
       g.fillRect(0, Y - S * 0.12, w, h);
-      g.fillStyle = "#333846";
+      g.fillStyle = spec.accent;
+      g.fillRect(0, Y - S * 0.12, w, 3);
+      g.fillStyle = spec.rail;
       g.font = "italic bold " + S * 0.22 + "px Arial";
       g.textAlign = "center";
       g.fillText("BREAKPOINT", w / 2, Y + S * 0.21, w * 0.72);
@@ -2147,6 +2164,7 @@ function flatArena(f) {
 }
 
 function makeRenderer(F) {
+  const theme = F.spec || arenaTheme(F.o);
   let canvas = document.createElement("canvas"),
     gl =
       canvas.getContext("webgl2", {
@@ -2307,7 +2325,7 @@ function makeRenderer(F) {
           b = H * (0.598 - 0.39 * floorView),
           step = Math.max(12, H * 0.032);
         let floor = g.createLinearGradient(0, b, 0, H);
-        floor.addColorStop(0, "#828997");
+        floor.addColorStop(0, theme.edge);
         floor.addColorStop(0.45, "#dadce2");
         floor.addColorStop(1, "#515864");
         g.fillStyle = floor;
@@ -2322,7 +2340,9 @@ function makeRenderer(F) {
           }
         }
         g.stroke();
-        g.fillStyle = "#101116";
+        g.fillStyle = theme.accent;
+        g.fillRect(0, b - step * 0.7 - 2, W, 2);
+        g.fillStyle = theme.rail;
         g.fillRect(0, t - step * 0.8, W, step * 0.8);
         g.fillRect(0, b - step * 0.7, W, step * 0.7);
         g.textAlign = "center";
@@ -2334,12 +2354,13 @@ function makeRenderer(F) {
         g.scale(1, 0.54);
         g.rotate(-(F.cameraSpin ?? F.spin));
         g.translate(-(F.a.x + F.b.x) * H * 0.15, -(F.a.z + F.b.z) * H * 0.15);
+        arenaEmblem(g, theme, H * 0.00075);
         g.fillStyle = "#383d49";
         g.font = "italic " + H * 0.098 + "px OS";
         g.fillText("BREAKPOINT", 0, 0, W * 0.64);
         for (let i = 0; i < 8; i++) {
           g.rotate(Math.PI / 4);
-          g.fillStyle = i % 2 ? "#364254" : "#363b43";
+          g.fillStyle = i % 2 ? theme.accent : theme.secondary;
           g.fillRect(-H * 0.35, H * 0.91, H * 0.7, H * 0.01);
         }
         g.restore();
@@ -2412,4 +2433,133 @@ function makeRenderer(F) {
       g.drawImage(layer, 0, 0);
     },
   };
+}
+
+// Reuse the fight clock so pauses, replays and hidden tabs need no extra timer.
+function stands(f, mount, front, s) {
+  if (!mount.insertBefore) return;
+  const c = document.createElement("canvas"),
+    g = c.getContext("2d");
+  if (!g) return;
+  c.className = "arenaCrowd";
+  c.setAttribute("aria-hidden", "true");
+  mount.insertBefore(c, front);
+  const still = window.matchMedia?.(
+    "(prefers-reduced-motion: reduce)",
+  )?.matches;
+  let seed = s.seed,
+    last = null;
+  const random = () =>
+    (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const fans = [];
+  for (let row = 0; row < 3 + s.tier; row++) {
+    for (let x = random() * 12; x < 1000; x += 10 + random() * 6) {
+      if (random() > 0.54 + 0.09 * s.tier) continue;
+      fans.push([
+        x,
+        250 + row * 34 + random() * 12,
+        random() * 6,
+        random(),
+        random(),
+      ]);
+    }
+  }
+  return (width, height) => {
+    if (!width || !height) return;
+    const w = Math.min(width, [640, 960, 1280][data.quality]),
+      h = Math.round((w * height) / width);
+    const time = still ? 0 : (f.walkout?.time ?? f.elapsed ?? 0),
+      frameId = Math.floor(time * [8, 15, 20][data.quality]);
+    if (last === frameId && c.width === w && c.height === h) return;
+    last = frameId;
+    if (c.width !== w || c.height !== h) {
+      c.width = w;
+      c.height = h;
+    }
+    const power = still ? 0.2 : arenaEnergy(f);
+    g.setTransform(w / 1000, 0, 0, h / 1000, 0, 0);
+    g.clearRect(0, 0, 1000, 1000);
+    g.fillStyle = s.rail + "70";
+    g.fillRect(0, 0, 1000, 610);
+    for (let i = 0; i < 6; i++) {
+      const x = i * 180 + 50,
+        end = x + 175 * Math.sin(time * 0.67 + i * 2.7),
+        color = i % 2 ? s.accent : s.secondary;
+      const cone = g.createLinearGradient(0, 30, 0, 480);
+      cone.addColorStop(0, color + "cc");
+      cone.addColorStop(1, color + "00");
+      g.globalAlpha = 0.22 + power * 0.42;
+      g.fillStyle = cone;
+      g.beginPath();
+      g.moveTo(x, 24);
+      g.lineTo(end - 82, 470);
+      g.lineTo(end + 82, 470);
+      g.closePath();
+      g.fill();
+    }
+    g.globalAlpha = 1;
+    g.fillStyle = s.rail;
+    g.fillRect(0, 156, 1000, 46);
+    g.fillStyle = s.accent;
+    g.fillRect(0, 154, 1000, 4);
+    g.fillStyle = s.secondary;
+    g.fillRect(0, 201, 1000, 3);
+    g.textAlign = "center";
+    g.font = "24px BC";
+    g.fillStyle = "#ffffffcf";
+    for (let i = 0; i < 5; i++)
+      g.fillText(
+        (i % 2
+          ? s.title
+            ? "CHAMPIONNAT"
+            : f.o.v || "BREAKPOINT"
+          : f.o.n
+        ).toUpperCase(),
+        100 + 200 * i,
+        188,
+        154,
+      );
+    for (const [x, y, phase, raise, phone] of fans) {
+      const cheer = power > raise;
+      const top = y - (cheer ? 13 : 3) * (1 + Math.sin(phase + time * 5));
+      g.fillStyle = phone < 0.17 ? s.rail : "#090c15";
+      g.fillRect(x - 5, top, 10, 34);
+      g.beginPath();
+      g.ellipse(x, top - 5, 3.8, 7, 0, 0, Math.PI * 2);
+      g.fill();
+      if (cheer) {
+        g.strokeStyle = g.fillStyle;
+        g.lineWidth = 2.5;
+        g.beginPath();
+        g.moveTo(x - 9, top - 16);
+        g.lineTo(x, top + 12);
+        g.lineTo(x + 9, top - 17);
+        g.stroke();
+      }
+      g.fillStyle =
+        phone > 0.92 ? "#edffff" : (phase < 3 ? s.accent : s.secondary) + "88";
+      g.fillRect(x - 3, top - 12, phone > 0.92 ? 3 : 2, 3);
+    }
+  };
+}
+function arenaEmblem(g, s, scale) {
+  g.save();
+  g.scale(scale, scale);
+  for (let i = 0; i < 2; i++) {
+    g.strokeStyle = (i ? s.secondary : s.rail) + "99";
+    g.lineWidth = i ? 7 : 15;
+    const r = 284 + i * 25;
+    g.beginPath();
+    if (s.style === 0) g.rect(-r * 1.52, -r * 0.63, r * 3.04, r * 1.26);
+    else if (s.style === 1) g.arc(0, 0, r, 0, Math.PI * 2);
+    else {
+      for (let j = 0; j < 8; j++) {
+        const a = ((j + 0.5) * Math.PI) / 4;
+        g.lineTo(r * 1.38 * Math.cos(a), r * Math.sin(a));
+      }
+      g.closePath();
+    }
+    g.stroke();
+  }
+  g.restore();
 }
