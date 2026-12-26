@@ -4,6 +4,16 @@
 
 <img src="dist/assets/cover.webp" width="300" alt="Jaquette de BREAKPOINT">
 
+## Version 16 · Dernier mot
+
+Dans **Carrière**, signe un contrat et ouvre **Conférence de presse**. La première réponse verrouille le contrat. Ton rival réagit selon son style et vos précédents duels. Tu peux fermer le micro et retrouver **Dernier mot** sur le contrat avant de combattre.
+
+- **Poignée de main** · +45 fans et −15 de tension.
+- **Provocation** · +20 de tension et +2 de cardio adverse, dans les limites de 100 et 99.
+- **Défi du premier round** · +150 fans si tu gagnes avant la limite au premier round, −60 sinon. Ce pari se cumule avec la promesse de finish.
+
+Dans **Réseau → Rivalités → Historique des duels**, consulte les six dernières rencontres enregistrées par rival. Les bilans antérieurs restent acquis. Les détails commencent avec la V16.
+
 ## Version 15 · Appuis et impacts
 
 En entraînement, avance, recule et tourne autour du partenaire. Le pied d’appui reste posé pendant que l’autre revient en garde. Quand le cardio baisse, les mains descendent au repos. La garde manuelle reste disponible.

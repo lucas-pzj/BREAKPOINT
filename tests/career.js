@@ -208,3 +208,81 @@
     "V7 · Aperçu 3D du vestiaire, rotation et changement de tenue vérifiés.",
   );
 }
+{
+  const initial = JSON.stringify(data);
+  for (const id of [1, 13]) {
+    create();
+    draftPick(id);
+    debut();
+    const org = offers()[0].id;
+    contract(org);
+    const rival = data.career.contract.foe.i;
+    mediaDay();
+    assert(modal.innerHTML.includes("Premier duel"));
+    answerPress(2);
+    data = JSON.parse(localStorage.getItem("cvgmma1"));
+    const c = data.career,
+      l = c.life;
+    career();
+    faceoffDesk();
+    assert(modal.innerHTML.includes("Dernier mot"));
+    const conclude = (win, method, r) => {
+      const f = init(c.f, c.contract.foe);
+      f.r = r;
+      finish(win, method, f);
+    };
+    lastWord(3);
+    lastWord(1);
+    assert.equal(c.contract.challenge, 3);
+    assert.equal(l.fans, 100);
+    conclude(true, "KO", 1);
+    const r = l.records[rival];
+    assert.equal(l.fans, 100 + 200 + 150 + 125 + 60);
+    assert.equal(c.lastReport.challenge, "Défi R1 réussi");
+    assert(r.history[0].first);
+    assert.equal(seriesName(r), "Revanche");
+    contract(org, 0, rival);
+    assert(mediaContext(c, c.contract).question.includes("KO"));
+    answerPress(1);
+    lastWord(3);
+    const prior = l.fans;
+    conclude(false, "Décision", 3);
+    assert.equal(l.fans, prior - 60 + 30 + 20);
+    assert.equal(seriesName(r), "Trilogie");
+    contract(org, 0, rival);
+    answerPress(3);
+    assert(c.contract.reply.includes("un round"));
+    const stamina = c.contract.foe.s[4];
+    lastWord(2);
+    lastWord(2);
+    assert.equal(c.contract.foe.s[4], Math.min(99, stamina + 2));
+    assert.equal(r.heat, 100);
+    conclude(true, "Soumission", 2);
+    for (let i = 0; i < 5; i++) {
+      contract(org, 0, rival);
+      answerPress(1);
+      lastWord(1);
+      assert.equal(r.heat, 85);
+      conclude(true, "KO", 2);
+    }
+    assert.equal(r.history.length, 6);
+    assert.equal(r.history[0].n, 8);
+    assert.equal(r.wins, 7);
+    rivalHistory(rival);
+    assert(modal.innerHTML.includes("Combat n° 8"));
+    delete r.history;
+    contract(org, 0, rival);
+    mediaDay();
+    assert(modal.innerHTML.includes("7 – 1"));
+    c.contract.press = 1;
+    career();
+    faceoffDesk();
+    conclude(false, "Décision", 3);
+    assert.equal(r.history.length, 1);
+  }
+  data = JSON.parse(initial);
+  save();
+  console.log(
+    "V16 · Deux divisions, reprise, ancien contrat, choix uniques, défi R1, trilogie et historique vérifiés.",
+  );
+}

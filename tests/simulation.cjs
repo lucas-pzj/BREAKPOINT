@@ -18,6 +18,7 @@ let doc = {
 };
 const memory = new Map();
 const context = {
+  setTimeout,
   performance,
   document: doc,
   window: doc,
