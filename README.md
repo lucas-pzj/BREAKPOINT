@@ -4,6 +4,12 @@
 
 <img src="dist/assets/cover.webp" width="300" alt="Jaquette de BREAKPOINT">
 
+## Version 14 · Soir de combat
+
+Dans **Combat rapide → Organisation**, compare l’UFC (Nuit rouge), le PFL (Glace) et le RIZIN (Tokyo néon). Les organisations du catalogue se partagent huit ambiances originales. Les combats pour le titre en carrière ajoutent des touches dorées. La géométrie de la cage reste identique.
+
+Le public réagit aux frappes, aux projections, aux soumissions et aux dix dernières secondes. Les mouvements des tribunes suivent le ralenti et se figent si l’option système de réduction des animations est active.
+
 ## Version 13 · Vestiaire 3D
 
 Dans **Créer ma carrière → Personnaliser** ou **Carrière → Vestiaire**, choisis ton visage, ta carrure, ta coiffure et les couleurs de ton équipement. Place un double anneau, des chevrons ou une manchette sur un bras ou les deux. Fais tourner le modèle et utilise **Zoom** pour inspecter les détails.

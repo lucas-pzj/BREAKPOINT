@@ -3112,3 +3112,11 @@ html.zoomed #match .control * {
     min-height: 38px;
   }
 }
+#view .arenaCrowd {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+#view canvas:not(.arenaCrowd) {
+  position: relative;
+}

@@ -15,6 +15,56 @@ function step(f, count) {
 }
 mode = 0;
 {
+  const themes = orgs.map((o) => arenaTheme(o));
+  assert.equal(new Set(themes.map((s) => s.name)).size, 8);
+  assert.equal(arenaTheme({ n: "UFC" }).name, "Nuit rouge");
+  assert.equal(arenaTheme({ n: "PFL" }, true).secondary, "#ffd465");
+  const f = duel();
+  f.o = orgs[0];
+  f.spec = themes[0];
+  const create = document.createElement;
+  let draws = 0,
+    signals = 0;
+  const ctx = new Proxy(
+    {
+      clearRect() {
+        draws++;
+      },
+      stroke() {
+        signals++;
+      },
+      createLinearGradient() {
+        return { addColorStop() {} };
+      },
+    },
+    { get: (obj, k) => obj[k] ?? (() => {}) },
+  );
+  document.createElement = () => ({ setAttribute() {}, getContext: () => ctx });
+  const draw = stands(f, { insertBefore() {} }, null, f.spec);
+  document.createElement = create;
+  draw(844, 390);
+  draw(844, 390);
+  assert.equal(draws, 1);
+  assert.equal(signals, 0);
+  assert(go("k", f.a));
+  hit(f.a, f.b, f.a.action);
+  const peak = arenaEnergy(f),
+    sample = frame(f);
+  assert(peak > 0);
+  f.elapsed += 0.2;
+  draw(844, 390);
+  assert(signals > 0);
+  tick(f, 0.01);
+  assert(arenaEnergy(f) < peak);
+  restoreFrame(f, sample);
+  assert.equal(arenaEnergy(f), peak);
+  console.log(
+    "V14 ·",
+    themes.length,
+    "organisations, huit ambiances, réaction, pause et ralenti vérifiés.",
+  );
+}
+{
   const { a, b } = duel();
   b.guard = true;
   assert(go("o", a));

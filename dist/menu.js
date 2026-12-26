@@ -385,7 +385,7 @@ function home() {
     '</div><footer><div class="row">' +
     btn(ico("keys") + "Commandes", "help()") +
     screenControl() +
-    btn("V13 · Jaquette", "cover()", "coverLink") +
+    btn("V14 · Jaquette", "cover()", "coverLink") +
     '</div><span class="state">' +
     ico("save") +
     (persist ? "Sauvegarde locale" : "Session temporaire") +
@@ -395,7 +395,7 @@ function home() {
 }
 function cover() {
   pop(
-    "BREAKPOINT · Vol. 13",
+    "BREAKPOINT · Vol. 14",
     '<img class="cover" alt="Un combattant de BREAKPOINT dans la cage" src="assets/cover.webp"><a href="assets/cover.webp" class="act" download="BREAKPOINT.webp">Télécharger la jaquette</a>',
   );
 }
@@ -592,7 +592,8 @@ function setup(i, keep = false) {
     p = player();
   show(
     modes[i],
-    '<div class="row form"><label>Organisation' +
+    '<div class="row form"><label>Organisation · ' +
+      arenaTheme(o).name +
       btn(flag(o.c) + " " + o.n + " · " + o.v + " ▾", "directory(1)", "field") +
       "</label>" +
       select("Catégorie", cats, weight, "weight=+this.value") +
@@ -1202,3 +1203,42 @@ function finish(win, method, f) {
   return (extra ? extra + " · " : "") + "+" + xp + " XP";
 }
 home();
+
+// Artistic event packages. A stable name hash keeps the same room across saves.
+function arenaTheme(o, title = false) {
+  const looks = [
+    ["Nuit rouge", "#ff3746", "#ffb5a9", "#36121a", "#94868b"],
+    ["Glace", "#2fdfff", "#257aff", "#08233f", "#7392ab"],
+    ["Jade", "#19efbc", "#ffd376", "#073532", "#769993"],
+    ["Tokyo néon", "#ff4ebc", "#976cff", "#27144a", "#9687ae"],
+    ["Fournaise", "#ff841f", "#ffdb74", "#421f14", "#a18f7e"],
+    ["Bleu royal", "#498aff", "#a3efff", "#111d4a", "#818eaa"],
+    ["Tricolore", "#4b9fff", "#ff3f59", "#0b2140", "#788ca0"],
+    ["Archives", "#e7ad66", "#fff0ca", "#37291e", "#998a79"],
+  ];
+  const named = new Map([
+    ["UFC", 0],
+    ["PFL", 1],
+    ["ONE Championship", 2],
+    ["RIZIN Fighting Federation", 3],
+    ["KSW", 4],
+    ["ARES Fighting Championship", 5],
+    ["Hexagone MMA", 6],
+  ]);
+  let seed = 17;
+  for (const ch of o?.n || "BP")
+    seed = (Math.imul(seed, 31) + ch.charCodeAt(0)) >>> 0;
+  const index = named.get(o?.n) ?? (o?.h ? 7 : seed % 7);
+  const [name, accent, secondary, rail, edge] = looks[index];
+  return {
+    name,
+    accent,
+    secondary: title ? "#ffd465" : secondary,
+    rail,
+    edge,
+    seed,
+    style: index % 3,
+    tier: o?.t || 2,
+    title,
+  };
+}
