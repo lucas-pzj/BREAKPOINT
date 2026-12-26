@@ -286,3 +286,81 @@
     "V16 · Deux divisions, reprise, ancien contrat, choix uniques, défi R1, trilogie et historique vérifiés.",
   );
 }
+{
+  const initial = JSON.stringify(data),
+    original = startFight;
+  let bout;
+  startFight = (a, b, o, rounds) => {
+    bout = { a, b, o, rounds };
+  };
+  for (let i = 0; i < 8; i++) {
+    create();
+    draftPick(i % 2 ? 13 : 1);
+    draft.weight = i;
+    debut();
+    let c = data.career;
+    const org = offers()[0].id;
+    c.won[org] = 2;
+    c.w = 2;
+    contract(org, i % 3);
+    const originalStats = c.f.s.slice();
+    const plan = [1, 2, 3, 3, 3, 3, 3, 3][i],
+      win = i < 5;
+    if (plan === 2) c.camp = 0;
+    launch();
+    assert(modal.innerHTML.includes("Pesée officielle"));
+    assert.equal(
+      scaleForecast(c, c.contract).limit,
+      [570, 610, 660, 700, 770, 840, 930, 1200][i],
+    );
+    if (plan === 2) {
+      weighOfficial(1);
+      assert(!c.contract.scale);
+    }
+    weighOfficial(plan);
+    weighOfficial(1);
+    assert.equal(c.camp, plan === 1 ? 1 : plan === 2 ? 0 : 2);
+    data = JSON.parse(localStorage.getItem("cvgmma1"));
+    c = data.career;
+    const q = c.contract;
+    launch();
+    assert(modal.innerHTML.includes("Face-à-face"));
+    contract(org, 2);
+    answerPress(3);
+    assert.equal(c.contract, q);
+    assert.equal(q.press, undefined);
+    const choice = (i % 3) + 1;
+    chooseStare(choice);
+    const after = JSON.stringify(c);
+    chooseStare(3);
+    assert.equal(JSON.stringify(c), after);
+    launch();
+    assert.equal(bout.rounds, plan === 3 ? 3 : 5);
+    assert.equal(bout.a.s[4], originalStats[4] - (plan === 2 ? 3 : 0));
+    const cash = win ? "win" : "loss";
+    const gross = fightTerms(q.prize, q.term)[cash];
+    const net = netPurse(q)[cash];
+    assert.equal(net, plan === 3 ? gross * 0.8 : gross);
+    const f = init(bout.a, bout.b);
+    f.a[objective(q.foe).key] = 10;
+    finish(win, "KO", f);
+    assert.deepEqual(c.f.s, originalStats);
+    assert.equal(c.lastReport.pay, net + q.prize / 4);
+    assert.equal(c.lastReport.fine, gross - net);
+    assert.equal(c.belts.includes(org), win && plan !== 3);
+    assert.equal(
+      c.life.ledger.reduce((total, row) => total + row[1], 0),
+      c.cash,
+    );
+    assert.equal(c.life.records[q.foe.i].history[0].scale.plan, plan);
+    contract(org);
+    weighOfficial(0);
+    assert.equal(c.contract.scale.miss, false);
+  }
+  data = JSON.parse(initial);
+  save();
+  startFight = original;
+  console.log(
+    "V17 · 8 catégories, 3 contrats, reprise, double appui, cardio temporaire, primes et titres vérifiés.",
+  );
+}

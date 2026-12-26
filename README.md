@@ -4,6 +4,16 @@
 
 <img src="dist/assets/cover.webp" width="300" alt="Jaquette de BREAKPOINT">
 
+## Version 17 · La pesée
+
+Dans **Carrière**, le contrat indique le poids prévu. Termine la conférence facultative avant de valider la pesée. La validation verrouille le contrat. Les chiffres et les règles de poids sont propres au jeu.
+
+- **Dans la limite** · Valide directement sans pénalité.
+- **Au-dessus** · Réserve une séance gratuite disponible ou ajuste le camp sans frais avec −3 de cardio pour ce combat uniquement.
+- **Dépassement accepté** · Tu combats en trois rounds, sans titre en jeu. La bourse de victoire ou de défaite baisse de 20 %. Les primes et les ceintures déjà acquises sont conservées.
+
+Au **face-à-face**, ton attitude change les fans, la tension ou la puissance de frappe adverse. Le jeu enregistre chaque choix. Consulte ensuite le bilan du camp, les finances et l’historique des duels.
+
 ## Version 16 · Dernier mot
 
 Dans **Carrière**, signe un contrat et ouvre **Conférence de presse**. La première réponse verrouille le contrat. Ton rival réagit selon son style et vos précédents duels. Tu peux fermer le micro et retrouver **Dernier mot** sur le contrat avant de combattre.
