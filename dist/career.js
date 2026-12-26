@@ -15,15 +15,19 @@ const partners = [
   ["Foudre Studio", 1500, 850, "par victoire avant la limite", "finish"],
 ];
 const euros = (n) => n.toLocaleString("fr-FR") + " €";
-function circuit(c) {
-  if (c.life) return c.life;
+function initialRatings(c, bonus) {
   const ratings = {};
   let offset = 0;
   names.forEach((_, i) => {
     if (i >= 12 === c.f.i >= 12 && i !== c.f.i)
       ratings[i] = 1020 + offset++ * 26;
   });
-  ratings[c.f.i] = 1000 + c.w * 32 - c.l * 14;
+  ratings[c.f.i] = 1000 + bonus;
+  return ratings;
+}
+function circuit(c) {
+  if (c.life) return c.life;
+  const ratings = initialRatings(c, c.w * 32 - c.l * 14);
   const l = (c.life = {
     ratings,
     fans: 100 + c.w * 150 + c.l * 35,
@@ -58,6 +62,187 @@ function transfer(c, label, amount) {
   l.ledger.length = Math.min(30, l.ledger.length);
   return true;
 }
+// The active division stays in the original save fields. Park only inactive
+// divisions, so a JSON round trip never leaves two copies out of sync.
+function activeDivision(c) {
+  const l = circuit(c);
+  return {
+    won: c.won,
+    belts: c.belts,
+    last: c.last,
+    ratings: l.ratings,
+    previous: l.previous,
+    record: l.divRecord ?? { w: c.w, l: c.l },
+    reigns: l.reigns ?? {},
+  };
+}
+function divisions(c) {
+  return { ...circuit(c).shelves, [c.weight]: activeDivision(c) };
+}
+function championship(c) {
+  const counts = new Map();
+  let total = 0;
+  for (const d of Object.values(divisions(c))) {
+    for (const id of d.belts) {
+      total++;
+      counts.set(id, (counts.get(id) || 0) + 1);
+    }
+  }
+  const max = Math.max(0, ...counts.values());
+  const label =
+    max >= 3
+      ? "Champion de " + max + " catégories"
+      : max === 2
+        ? "Double champion"
+        : max === 1
+          ? "Champion"
+          : "Challenger";
+  return {
+    total,
+    max,
+    label:
+      c.f.i >= 12
+        ? label
+            .replace("Champion", "Championne")
+            .replace(" champion", " championne")
+        : label,
+  };
+}
+function moveDivision(index) {
+  const c = data.career;
+  if (
+    !c ||
+    c.contract ||
+    !Number.isInteger(index) ||
+    !cats[index] ||
+    index === c.weight
+  )
+    return;
+  const l = circuit(c),
+    shelves = (l.shelves ??= {});
+  shelves[c.weight] = activeDivision(c);
+  const next = shelves[index] ?? {
+    won: {},
+    belts: [],
+    ratings: initialRatings(c, 0),
+    previous: [],
+    record: { w: 0, l: 0 },
+    reigns: {},
+  };
+  delete shelves[index];
+  c.weight = index;
+  c.won = next.won;
+  c.belts = next.belts;
+  c.last = next.last;
+  l.ratings = next.ratings;
+  l.previous = next.previous;
+  l.divRecord = next.record;
+  l.reigns = next.reigns;
+  bulletin(
+    c,
+    "Le coin",
+    "Catégorie active · " + cats[index] + ". Classement · n° " + place(c) + ".",
+  );
+  save();
+  career();
+}
+function titleLabel(c, id) {
+  if (c.belts.includes(id))
+    return "Défense n° " + ((c.life?.reigns?.[id]?.streak || 0) + 1);
+  return (c.won[id] || 0) >= 2 ? "Ceinture" : "3 rounds";
+}
+function settleTitle(c, q, win) {
+  const l = circuit(c),
+    record = (l.divRecord ??= { w: c.w, l: c.l });
+  record[win ? "w" : "l"]++;
+  if (!q.title) return "";
+  const i = q.o,
+    defense = c.belts.includes(i);
+  const ledger = (l.reigns ??= {});
+  const current = (ledger[i] ??= {
+    streak: 0,
+    best: 0,
+    reigns: defense ? 1 : 0,
+  });
+  let label;
+  if (win && defense) {
+    current.streak++;
+    current.best = Math.max(current.best, current.streak);
+    label = "Défense réussie n° " + current.streak;
+  } else if (win) {
+    c.belts.push(i);
+    current.streak = 0;
+    current.reigns++;
+    label = current.reigns > 1 ? "Ceinture reconquise" : "Ceinture remportée";
+    const champ = championship(c);
+    if (champ.max >= 2) label += " · " + champ.label;
+  } else if (defense) {
+    c.belts = c.belts.filter((id) => id !== i);
+    current.streak = 0;
+    c.won[i] = 1;
+    label = "Ceinture perdue · Une victoire avant de rejouer le titre";
+  } else label = "Titre manqué";
+  bulletin(c, orgs[i].n, label + " · " + cats[c.weight]);
+  return label;
+}
+function divisionDesk() {
+  const c = data.career,
+    all = divisions(c),
+    champ = championship(c);
+  const buttons = cats
+    .map((name, i) => {
+      const d = all[i],
+        active = i === c.weight;
+      const hint = d
+        ? d.record.w +
+          " V · " +
+          d.record.l +
+          " D · " +
+          d.belts.length +
+          " titre(s)"
+        : "Aucun combat";
+      return btn(
+        "<small>" +
+          (active
+            ? "Catégorie actuelle"
+            : c.contract
+              ? "Verrouillée"
+              : "Changer pour") +
+          "</small><b>" +
+          name +
+          "</b><span>" +
+          hint +
+          "</span>",
+        "moveDivision(" + i + ")",
+        "divisionPick" + (active ? " currentWeight" : ""),
+        active || c.contract ? "disabled" : "",
+      );
+    })
+    .join("");
+  const rows = Object.entries(all)
+    .flatMap(([w, d]) =>
+      [...new Set([...d.belts, ...Object.keys(d.reigns).map(Number)])]
+        .filter((i) => d.belts.includes(i) || d.reigns[i]?.reigns)
+        .map((i) => {
+          const live = d.belts.includes(i),
+            r = d.reigns[i],
+            here = Number(w) === c.weight;
+          return `<article class="beltRow ${live ? "heldBelt" : ""}"><div>${ico("cup")}<strong>${esc(orgs[i].n)}</strong> · ${cats[w]}</div>
+ <small>${live ? "En titre" : "Ancien titre"} · ${r?.reigns ?? 1} règne(s) · ${r?.streak ?? 0} défense(s) de suite · Record ${r?.best ?? 0}</small>
+ ${c.contract ? "" : here ? btn(live ? "Défendre ma ceinture" : "Revenir dans la course", "negotiate(" + i + ")", "meta on") : btn("Revenir en " + cats[w], "moveDivision(" + w + ")", "meta on")}
+ ${!c.contract && !here && live && !c.belts.includes(i) ? btn("Viser le titre en " + cats[c.weight] + " · " + Math.min(2, c.won[i] || 0) + "/2 victoires", "negotiate(" + i + ")", "meta on") : ""}</article>`;
+        }),
+    )
+    .join("");
+  desk(
+    "Catégories et titres",
+    `<section class="beltHeader"><div><em class="meta">Palmarès · ${champ.total} titre(s) en cours</em><h2>${champ.label}</h2></div><p>${c.contract ? "Termine ton contrat avant de changer de catégorie." : "Choisis ta catégorie. Chaque classement est indépendant. Tu gardes tes ceintures quand tu changes de catégorie."}</p></section>
+ <div class="divisionGrid">${buttons}</div>
+ <h3>Mes ceintures</h3>${rows || "<p>Gagne deux fois dans la même organisation et la même catégorie pour disputer le titre.</p>"}
+ <small>Détiens deux ceintures de la même organisation dans deux catégories pour décrocher le statut de double champion. Après une défense perdue, gagne un combat dans cette organisation et cette catégorie pour rejouer le titre.</small>`,
+  );
+}
+
 function orderOf(c) {
   const r = circuit(c).ratings;
   return Object.keys(r)
@@ -132,7 +317,8 @@ function negotiate(i, target) {
       place(c, foe.i) +
       " · " +
       styles[foe.style] +
-      ((c.won[i] || 0) >= 2 ? " · Titre en jeu" : " · 3 rounds") +
+      " · " +
+      titleLabel(c, i) +
       "</small></div></div><p>" +
       objective(foe).title +
       " pour gagner " +
@@ -192,7 +378,11 @@ function mediaContext(c, q) {
   const r = circuit(c).records[q.foe.i] || { wins: 0, losses: 0, heat: 0 };
   const last = r.history?.[0],
     score = r.wins + " – " + r.losses;
-  const topic = q.title ? "La ceinture est en jeu. " : "";
+  const topic = q.title
+    ? c.belts.includes(q.o)
+      ? "Tu défends ta ceinture. "
+      : "La ceinture est en jeu. "
+    : "";
   const question = last
     ? (last.win ? "Tu as gagné" : "Tu as perdu") +
       " au round " +
@@ -386,7 +576,7 @@ function stareDesk() {
   pop(
     "Face-à-face",
     `<div class="stareStage"><section class="stareCard">
- <small>${seriesName(r)} · ${q.title ? "Ceinture · 5 rounds" : "3 rounds"} · Tension ${r.heat}/100</small>
+ <small>${seriesName(r)} · ${q.title ? titleLabel(c, q.o) + " · 5 rounds" : "3 rounds"} · Tension ${r.heat}/100</small>
  <div class="starePair">${card(c.f, s.weight)}<em>VS</em>${card(q.foe, s.opponent)}</div>
  <p>« ${line} »</p></section>
  <div class="col micChoices"><b class="${s.miss ? "missedScale" : "on"}">${scaleSummary(s)}</b>
@@ -557,6 +747,7 @@ function rivalHistory(id) {
             h,
           ) => `<article class="entry"><em class="meta">Combat n° ${h.n} · ${esc(orgs[h.org].n)}${h.title ? " · Titre" : ""}</em>
  <h3>${h.win ? "Victoire" : "Défaite"} · ${esc(h.method)} · R${h.round}</h3>
+ ${h.division != null ? "<p>" + cats[h.division] + (h.beltResult ? " · " + esc(h.beltResult) : "") + "</p>" : ""}
  ${h.scale ? "<p>" + scaleSummary(h.scale) + " · " + stareLabels[h.scale.stare] + (h.fine ? " · Retenue " + euros(h.fine) : "") + "</p>" : ""}
  ${h.press === 2 ? "<small>Finish " + (h.kept ? "promis et réussi" : "promis mais manqué") + "</small>" : ""}
  ${h.challenge ? "<p>" + micLabels[h.challenge] + (h.challenge === 3 ? (h.first ? " · +150 fans" : " · −60 fans") : "") + "</p>" : ""}
@@ -572,6 +763,7 @@ function settleFight(c, q, win, method, bonus, f) {
   const l = circuit(c),
     id = q.foe.i,
     r = rivalry(c, id);
+  const beltResult = settleTitle(c, q, win);
   const finishEarly = win && method !== "Décision";
   const terms = fightTerms(q.prize, q.term || 0);
   const cash = c.cash,
@@ -605,6 +797,8 @@ function settleFight(c, q, win, method, bonus, f) {
     n: c.w + c.l + 1,
     org: q.o,
     title: q.title,
+    division: c.weight,
+    beltResult,
     scale: q.scale,
     fine,
     win,
@@ -671,7 +865,14 @@ function settleFight(c, q, win, method, bonus, f) {
           : "Le résultat parle pour moi. À toi de réclamer la revanche.",
   );
   const gain = l.fans - audience;
-  return { pay: c.cash - cash, gain, position: place(c), first, fine };
+  return {
+    pay: c.cash - cash,
+    gain,
+    position: place(c),
+    first,
+    fine,
+    beltResult,
+  };
 }
 function coaching(c, i) {
   return camps[circuit(c).gym][3] === i ? 4 : 2;
@@ -912,6 +1113,7 @@ function career() {
     q = c.contract,
     team = camps[l.gym],
     deal = l.sponsor;
+  const champ = championship(c);
   const hero =
     '<div class="bpHero"><div class="bpIdentity">' +
     pic(c.f.i, 108) +
@@ -928,7 +1130,7 @@ function career() {
     " V &nbsp; " +
     c.l +
     " D &nbsp; / &nbsp; " +
-    c.belts.length +
+    (champ.total ? champ.label + " · " + champ.total : 0) +
     ' titre(s)</b></div></div><div class="bpProgress"><div class="between"><b class="meta">Circuit ' +
     rank[t - 1] +
     "</b><strong>" +
@@ -945,6 +1147,7 @@ function career() {
       : threshold[t] - c.w + " victoire(s) avant le circuit " + rank[t]) +
     "</small></div></div>";
   const links = [
+    ["Catégories", "Titres · " + champ.total, "divisionDesk()", "cup"],
     ["Classement", "N° " + place(c), "rankingDesk()", "cup"],
     ["Réseau", l.fans.toLocaleString("fr") + " fans", "socialDesk()", "feed"],
     [
@@ -984,7 +1187,7 @@ function career() {
       "</h3><small>" +
       styles[q.foe.style] +
       " · " +
-      (q.title ? "Ceinture · 5 rounds" : "3 rounds") +
+      (q.title ? titleLabel(c, q.o) + " · 5 rounds" : "3 rounds") +
       " · N° " +
       place(c, q.foe.i) +
       "</small></div></div><div><b>" +
@@ -1047,7 +1250,7 @@ function career() {
               "<div><b>" +
               esc(foe.n) +
               "</b><p>" +
-              ((c.won[o.id] || 0) >= 2 ? "Ceinture" : "3 rounds") +
+              titleLabel(c, o.id) +
               " · " +
               euros(prize(o)) +
               '</p></div></div><em class="meta">Négocier &nbsp; →</em>',
@@ -1102,9 +1305,9 @@ function career() {
       (team[3] >= 0 ? " · Spécialité " + stats[team[3]] : "") +
       "</p>" +
       campReport(c) +
-      '<div class="between wrap"><small>Ceintures · ' +
+      '<div class="between wrap"><small>Titres dans cette catégorie · ' +
       (c.belts.map((i) => esc(orgs[i].n)).join(", ") ||
-        "Deux victoires dans la même organisation ouvrent le combat pour le titre.") +
+        "Deux victoires ici dans la même organisation ouvrent le combat pour le titre.") +
       "</small>" +
       btn("Nouvelle carrière", "resetAsk()", "meta") +
       "</div>",

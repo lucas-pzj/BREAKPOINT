@@ -375,7 +375,9 @@ function showPanel(f, side) {
   const series = past && past.wins + past.losses ? seriesName(past) : "";
   const title =
     mode === 3 && data.career.contract?.title
-      ? "Ceinture en jeu"
+      ? data.career.belts.includes(data.career.contract.o)
+        ? "Défense du titre"
+        : "Ceinture en jeu"
       : mode === 1
         ? "Tournoi"
         : series || "Face-à-face";

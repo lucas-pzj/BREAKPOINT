@@ -3283,3 +3283,104 @@ html.zoomed #match .control * {
     margin: 5px 0;
   }
 }
+.bpTabs {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.beltHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 18px;
+  border-left: 4px solid #ffc960;
+  background:
+    linear-gradient(100deg, #181617 20%, #10141cce),
+    url(assets/arena.webp) center 40% / cover;
+}
+.beltHeader p {
+  max-width: 51%;
+  margin: 0;
+}
+.beltHeader h2 {
+  color: #ffd47c;
+  margin: 5px 0;
+}
+.divisionGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.divisionPick,
+.beltRow {
+  background: #15191f;
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 15px;
+  text-align: left;
+}
+.divisionPick b {
+  font: italic 1.5rem BC;
+  text-transform: uppercase;
+}
+.divisionPick small,
+.beltRow small {
+  color: #c4c6cc;
+}
+.divisionPick span {
+  font-size: 0.87rem;
+}
+.divisionPick.currentWeight,
+.divisionPick:enabled:hover {
+  border-color: var(--l);
+  opacity: 1;
+  background: linear-gradient(125deg, #2c3615, #171c11);
+}
+.currentWeight small,
+.currentWeight b {
+  color: var(--l);
+}
+.heldBelt {
+  border-left: 3px solid #ffd47c;
+}
+.beltRow svg {
+  width: 20px;
+  height: 20px;
+  vertical-align: middle;
+  margin-right: 8px;
+}
+.heldBelt svg,
+.heldBelt strong {
+  color: #ffd47c;
+}
+.beltRow button {
+  min-height: 44px;
+}
+@media (max-width: 980px) {
+  .bpTabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .bpTabs .bpTab:nth-child(n) {
+    grid-column: auto;
+    flex-direction: row;
+    align-items: center;
+  }
+  .beltHeader,
+  .divisionPick {
+    padding: 10px;
+  }
+  .divisionPick b {
+    font-size: 1.15rem;
+  }
+  .beltHeader p,
+  .divisionPick span {
+    font-size: 13px;
+  }
+}
+@media (max-width: 710px) {
+  .divisionGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

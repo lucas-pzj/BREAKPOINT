@@ -385,7 +385,7 @@ function home() {
     '</div><footer><div class="row">' +
     btn(ico("keys") + "Commandes", "help()") +
     screenControl() +
-    btn("V17 · Jaquette", "cover()", "coverLink") +
+    btn("V18 · Jaquette", "cover()", "coverLink") +
     '</div><span class="state">' +
     ico("save") +
     (persist ? "Sauvegarde locale" : "Session temporaire") +
@@ -395,7 +395,7 @@ function home() {
 }
 function cover() {
   pop(
-    "BREAKPOINT · Vol. 17",
+    "BREAKPOINT · Vol. 18",
     '<img class="cover" alt="Un combattant de BREAKPOINT dans la cage" src="assets/cover.webp"><a href="assets/cover.webp" class="act" download="BREAKPOINT.webp">Télécharger la jaquette</a>',
   );
 }
@@ -774,7 +774,7 @@ function records() {
         ["Victoires", wins],
         ["Défaites", data.log.length - wins],
         ["Tournois", data.trophies],
-        ["Ceintures", data.career?.belts.length || 0],
+        ["Ceintures", data.career ? championship(data.career).total : 0],
         ["XP", data.xp],
       ]
         .map(
@@ -1019,6 +1019,12 @@ function campReport(c) {
             msg.position
           : "") +
         "</p>" +
+        (msg.division != null
+          ? "<p>" +
+            cats[msg.division] +
+            (msg.beltResult ? " · " + esc(msg.beltResult) : "") +
+            "</p>"
+          : "") +
         (msg.scale
           ? "<p>" +
             scaleSummary(msg.scale) +
@@ -1079,7 +1085,7 @@ function debrief(c, q, f, win, method) {
   const a = f.a,
     task = objective(q.foe);
   const bonus = a[task.key] >= task.count ? Math.round(q.prize / 4) : 0;
-  const { pay, gain, position, first, fine } = settleFight(
+  const { pay, gain, position, first, fine, beltResult } = settleFight(
     c,
     q,
     win,
@@ -1092,6 +1098,8 @@ function debrief(c, q, f, win, method) {
     method: f.finishName || method,
     r: f.r,
     hits: a.hits,
+    division: c.weight,
+    beltResult,
     scale: q.scale,
     fine,
     challenge:
@@ -1200,11 +1208,8 @@ function finish(win, method, f) {
     if (win) {
       c.w++;
       c.won[oid] = (c.won[oid] || 0) + 1;
-      if (q.title) {
-        extra = "Ceinture remportée · ";
-        if (!c.belts.includes(oid)) c.belts.push(oid);
-      }
     } else c.l++;
+    if (c.lastReport.beltResult) extra = c.lastReport.beltResult + " · ";
     extra += earnings;
     c.contract = null;
   }

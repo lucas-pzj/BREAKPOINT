@@ -4,6 +4,15 @@
 
 <img src="dist/assets/cover.webp" width="300" alt="Jaquette de BREAKPOINT">
 
+## Version 18 · Double champion
+
+Ouvre **Carrière → Catégories** entre deux contrats. Chaque catégorie garde son bilan, son classement et sa progression dans chaque organisation. Le solde, le camp, les fans, les rivalités et le niveau du circuit restent communs.
+
+- Gagne deux combats dans la même catégorie et la même organisation pour accéder au titre. Détiens deux ceintures de la même organisation dans deux catégories pour devenir double champion.
+- Ouvre **Mes ceintures** pour retrouver les règnes, les séries de défenses et les records. Une défense perdue coûte la ceinture. Une victoire dans cette catégorie et cette organisation te donne une nouvelle chance.
+- Si la pesée retire le titre de l’affiche, le combat ne compte pas comme défense. La ceinture reste acquise.
+- Les titres et résultats antérieurs à la V18 sont rattachés à la catégorie d’origine. Les compteurs de défenses commencent à la V18.
+
 ## Version 17 · La pesée
 
 Dans **Carrière**, le contrat indique le poids prévu. Termine la conférence facultative avant de valider la pesée. La validation verrouille le contrat. Les chiffres et les règles de poids sont propres au jeu.

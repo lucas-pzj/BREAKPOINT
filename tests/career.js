@@ -364,3 +364,94 @@
     "V17 · 8 catégories, 3 contrats, reprise, double appui, cardio temporaire, primes et titres vérifiés.",
   );
 }
+{
+  const initial = JSON.stringify(data);
+  for (const fighterId of [1, 13]) {
+    create();
+    draftPick(fighterId);
+    debut();
+    let c = data.career;
+    const org = offers()[0].id,
+      second = offers()[1].id;
+    const fight = (win, miss = false) => {
+      contract(org);
+      const q = c.contract;
+      moveDivision(6);
+      assert.equal(c.contract, q);
+      assert.notEqual(c.weight, 6);
+      const projection = scaleForecast(c, q);
+      const over = projection.projected > projection.limit;
+      if (miss) assert(over);
+      weighOfficial(over ? (miss ? 3 : 2) : 0);
+      chooseStare(1);
+      finish(win, "KO", init(fightProfile(c), q.foe));
+    };
+    // Existing V17 champion, without a prior defense ledger.
+    c.w = 3;
+    c.won[org] = 3;
+    c.belts = [org];
+    assert.equal(titleLabel(c, org), "Défense n° 1");
+    fight(true);
+    assert.equal(c.life.reigns[org].streak, 1);
+    fight(false, true);
+    assert.equal(c.life.reigns[org].streak, 1);
+    assert(c.belts.includes(org));
+    const rating = JSON.stringify(c.life.ratings),
+      money = c.cash,
+      fans = c.life.fans;
+    moveDivision(4);
+    assert.equal(c.cash, money);
+    assert.equal(c.life.fans, fans);
+    assert.equal(c.life.ratings[fighterId], 1000);
+    assert.equal(c.won[org], undefined);
+    assert.equal(championship(c).total, 1);
+    assert.equal(c.life.divRecord.w, 0);
+    divisionDesk();
+    assert(menu.innerHTML.includes("Viser le titre en " + cats[4]));
+    fight(true);
+    fight(true);
+    assert.equal(titleLabel(c, org), "Ceinture");
+    fight(true);
+    assert.equal(championship(c).max, 2);
+    assert.equal(
+      championship(c).label,
+      fighterId === 1 ? "Double champion" : "Double championne",
+    );
+    divisionDesk();
+    assert(menu.innerHTML.includes("Défendre ma ceinture"));
+    data = JSON.parse(localStorage.getItem("cvgmma1"));
+    c = data.career;
+    moveDivision(3);
+    assert.equal(JSON.stringify(c.life.ratings), rating);
+    assert.equal(c.life.divRecord.w, 4);
+    assert.equal(titleLabel(c, org), "Défense n° 2");
+    fight(false);
+    assert(!c.belts.includes(org));
+    assert.equal(c.won[org], 1);
+    assert.equal(c.life.reigns[org].best, 1);
+    assert.equal(championship(c).max, 1);
+    c.belts.push(second);
+    assert.equal(championship(c).max, 1);
+    c.belts.pop();
+    fight(true);
+    fight(true);
+    assert.equal(c.life.reigns[org].reigns, 2);
+    assert.equal(c.life.reigns[org].streak, 0);
+    assert.equal(championship(c).max, 2);
+    for (let i = 0; i < 8; i++) {
+      moveDivision(i);
+      assert.equal(c.weight, i);
+      assert.equal(championship(c).total, 2);
+    }
+    moveDivision(4);
+    assert.equal(c.life.divRecord.w, 3);
+    assert.equal(c.life.divRecord.l, 0);
+    assert.equal(c.life.reigns[org].reigns, 1);
+    assert.equal(c.life.shelves[4], undefined);
+  }
+  data = JSON.parse(initial);
+  save();
+  console.log(
+    "V18 · Migration, huit catégories, classement, double titre, défense, pesée manquée, perte et reconquête vérifiés.",
+  );
+}
