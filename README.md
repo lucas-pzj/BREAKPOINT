@@ -4,6 +4,16 @@
 
 <img src="dist/assets/cover.webp" width="300" alt="Jaquette de BREAKPOINT">
 
+## Version 22 · Le combat au sol
+
+Dans **Entraînement → Départ**, choisis le contrôle latéral dessus ou dessous, le triangle depuis la garde ou la défense contre un triangle.
+
+- **Contrôle latéral** — En demi-garde dessus, touche **Redresse** puis **Latéral**. Pour aller directement en montée, touche **Passe** sans te redresser.
+- **Americana** — Depuis le contrôle latéral dessus, place deux frappes nettes puis touche **Americana** (U au clavier, RB sur Xbox).
+- **Triangle** — En garde fermée dessous, place deux frappes nettes. **Triangle** remplace alors **Pont** (I au clavier, Y sur Xbox).
+
+En attaque comme en défense, réussis au moins deux des trois commandes affichées avant que leur barre ne se vide. Le jeu indique chaque réussite et chaque erreur.
+
 ## Version 21 · Soir de combat
 
 Dans **Carrière → Vestiaire → Show**, choisis ton entrée et ta célébration debout. Teste les deux avec **Entrée** et **Victoire**, ajuste l’angle, puis appuie sur **Enregistrer**.

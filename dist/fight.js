@@ -939,7 +939,7 @@ function hit(p, q, m) {
     }
     if (ground && m.k !== "u") {
       p.groundHits++;
-      if (top) p.chain++;
+      if (top || !f.level) p.chain++;
     }
     if (m.grapple && f.grip?.side === q.s && amount >= 7) {
       f.grip = null;

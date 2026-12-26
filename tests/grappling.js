@@ -177,3 +177,106 @@ for (const side of [1, -1]) {
 console.log(
   "V6 · Huit parois, clinch, positions, frappes, défenses, deux soumissions, pause, ralenti et fin de round validés.",
 );
+
+// V22. Follow both routes out of half guard and test both corners.
+mode = 2;
+{
+  const f = trainHold(4);
+  actionStep(f, "i", 65);
+  assert.equal(holdKeys(f, f.a).l, "Latéral");
+  actionStep(f, "l", 125);
+  assert.equal(f.level, 3);
+  assert.equal(grappleLabel(f), "Contrôle latéral");
+  assert(!go("u", f.a));
+  actionStep(f, "j", 50);
+  actionStep(f, "o", 50);
+  actionStep(f, "u", 90);
+  assert.equal(f.lock.name, "Americana");
+  resolvePrompts(f, 1);
+  assert.equal(f.level, 1);
+  assert.equal(f.ground, 1);
+  assert.equal(f.b.denials, 1);
+}
+{
+  const f = trainHold(8);
+  actionStep(f, "l", 125);
+  assert.equal(f.level, 2);
+  const g = trainHold(9);
+  actionStep(g, "l", 125);
+  assert.equal(g.level, 1);
+  const h = trainHold(9);
+  actionStep(h, "u", 145);
+  assert.equal(h.ground, 1);
+  assert.equal(h.level, 0);
+}
+{
+  const f = trainHold(10);
+  assert.equal(holdKeys(f, f.a).i, "Pont");
+  actionStep(f, "j", 50);
+  actionStep(f, "j", 50);
+  assert.equal(holdKeys(f, f.a).i, "Triangle");
+  actionStep(f, "i", 90);
+  assert.equal(f.lock.name, "Triangle");
+  assert.equal(f.lock.side, 1);
+  resolvePrompts(f, 0);
+  assert.equal(f.ground, -1);
+  assert.equal(f.a.chain, 0);
+  const g = trainHold(11);
+  step(g, 150);
+  assert.equal(g.lock.name, "Triangle");
+  assert.equal(g.lock.side, -1);
+  resolvePrompts(g, 3);
+  assert.equal(g.lesson, "Prise défendue");
+  assert.equal(g.ground, 0);
+}
+for (const side of [1, -1]) {
+  for (const level of [0, 3]) {
+    const f = trainHold(level ? 8 : 10);
+    const attacker = side === 1 ? f.a : f.b;
+    f.ground = level ? side : -side;
+    f.spin = 0.6;
+    setDistance(f, 0.66, f.spin);
+    attacker.chain = 2;
+    const key = level ? "u" : "i";
+    assert(go(key, attacker));
+    step(f, 26);
+    assert(stopMove(f, side === 1 ? f.b : f.a));
+    assert.equal(f.grip, null);
+    step(f, 60);
+    actionStep(f, key, 90, attacker);
+    assert.equal(f.lock.name, level ? "Americana" : "Triangle");
+    const saved = frame(f);
+    step(f, 20);
+    const required = f.lock.required[0];
+    lockBeat(f, side === -1 ? required : lockKeys.find((k) => k !== required));
+    assert(f.lock.resisted);
+    step(f, 20);
+    for (const p of [f.a, f.b]) {
+      const P = pose(f, p);
+      assert(
+        [
+          P.hip,
+          P.chest,
+          P.head,
+          ...P.legs.map((l) => l.foot),
+          ...P.arms.map((a) => a.hand),
+        ].every((v) => v.toArray().every(Number.isFinite)),
+      );
+      assert.deepEqual(
+        P,
+        pose({ ...f, phase: "replay", visualPhase: "live" }, p),
+      );
+    }
+    restoreFrame(f, saved);
+    assert.equal(f.lock.beat, 0);
+    mode = 0;
+    resolvePrompts(f, side === 1 ? 3 : 0);
+    assert.equal(f.phase, "out");
+    assert.equal(f.w, side === 1);
+    assert.equal(data.log[0].method, matLocks[level]);
+    mode = 2;
+  }
+}
+console.log(
+  "V22 · Passages latéraux, Americana et triangle des deux côtés, défense et ralenti vérifiés.",
+);
