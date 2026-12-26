@@ -387,7 +387,7 @@ function home() {
     '</div><footer><div class="row">' +
     btn(ico("keys") + "Commandes", "help()") +
     screenControl() +
-    btn("V21 · Jaquette", "cover()", "coverLink") +
+    btn("V22 · Jaquette", "cover()", "coverLink") +
     '</div><span class="state">' +
     ico("save") +
     (persist ? "Sauvegarde locale" : "Session temporaire") +
@@ -397,7 +397,7 @@ function home() {
 }
 function cover() {
   pop(
-    "BREAKPOINT · Vol. 21",
+    "BREAKPOINT · Vol. 22",
     '<img class="cover" alt="Un combattant de BREAKPOINT dans la cage" src="assets/cover.webp"><a href="assets/cover.webp" class="act" download="BREAKPOINT.webp">Télécharger la jaquette</a>',
   );
 }
@@ -524,7 +524,7 @@ function help(back = "modal.close()") {
       "<p>Sors de l’axe après le départ d’un coup. Si la frappe te manque de côté, tu as une demi-seconde pour lancer un contre renforcé. Les crochets et les kicks couvrent plus de largeur que le jab.</p><p>Au contact, la lutte déclenche un balayage. De plus loin, le double leg coûte 20 points de cardio et fait davantage de dégâts. La garde aide à défendre la projection.</p>" +
       "<p>Les jauges orange indiquent les dégâts reçus. La tête devient plus vulnérable, les coups au corps freinent le cardio et les jambes touchées limitent les déplacements. Entre deux rounds, choisis ton soin dans le coin.</p><p>Trois juges notent chaque reprise. Il faut deux cartes gagnantes au total. En cas d’égalité, une prolongation de 30 secondes départage les deux coins. Retrouve les cartes dans le palmarès.</p>" +
       "<p>Esquive un coup à la tête juste avant l’impact, puis frappe dans les 0,69 s pour faire 40 % de dégâts en plus. Le crochet au foie passe sous la garde et épuise le cardio. L’esquive ne protège ni le foie ni les jambes.</p>" +
-      "<p>Manette Xbox en combat · X et Y pour les kicks, A et B pour les poings, LB pour la garde, RB pour la lutte, LT pour esquiver, RT pour viser le foie, stick gauche pour bouger. La garde debout laisse passer les low kicks.</p><h3>Clinch</h3><p>Au contact, maintiens Garde et appuie sur Lutte. Près du grillage adverse, Lutte suffit. Avance pour le plaquer, K pour le genou ou U pour projeter. Dos à la cage, U inverse le contrôle. E permet de sortir.</p><h3>Au sol</h3><p>J et K frappent au visage, O vise les côtes. L passe la garde ou la récupère. I redresse le buste pour frapper plus fort, mais facilite le renversement. En dessous, I déclenche un pont et U inverse la position. E sert à bloquer une transition annoncée ou à se relever depuis la garde fermée.</p><p>En demi-garde ou en montée, place deux frappes nettes en position dominante, puis appuie sur U. Réussis deux commandes sur trois avant la fin de chaque barre. Même règle pour défendre. Les boutons affichent les lettres du clavier et de la manette Xbox.</p>" +
+      "<p>Manette Xbox en combat · X et Y pour les kicks, A et B pour les poings, LB pour la garde, RB pour la lutte, LT pour esquiver, RT pour viser le foie, stick gauche pour bouger. La garde debout laisse passer les low kicks.</p><h3>Clinch</h3><p>Au contact, maintiens Garde et appuie sur Lutte. Près du grillage adverse, Lutte suffit. Avance pour le plaquer, K pour le genou ou U pour projeter. Dos à la cage, U inverse le contrôle. E permet de sortir.</p><h3>Au sol</h3><p>J et K frappent au visage, O vise les côtes. L passe la garde ou la récupère. I redresse le buste pour frapper plus fort, mais facilite le renversement. En dessous, I déclenche un pont et U inverse la position. E sert à bloquer une transition annoncée ou à se relever depuis la garde fermée.</p><p>En demi-garde dessus, touche Redresse puis Latéral pour passer sur le côté. Passe te mène directement en montée.</p><p>Place deux frappes nettes, puis appuie sur U pour tenter une Kimura en demi-garde, une Americana en contrôle latéral ou un étranglement en montée. En garde fermée dessous, après deux frappes nettes, Triangle remplace Pont (I). Réussis deux commandes sur trois avant la fin de chaque barre. Même règle pour défendre. Les boutons affichent les lettres du clavier et de la manette Xbox.</p>" +
       act("Compris", back),
     back,
   );

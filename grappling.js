@@ -1,6 +1,6 @@
 "use strict";
 // Signs identify the controlling corner. The two forms of control are exclusive.
-const matNames = ["Garde fermée", "Demi-garde", "Montée"];
+const matNames = ["Garde fermée", "Demi-garde", "Montée", "Contrôle latéral"];
 const starts = [
   "Debout",
   "Clinch au grillage",
@@ -10,6 +10,10 @@ const starts = [
   "Montée · dessus",
   "Montée · dessous",
   "Défendre une prise",
+  "Contrôle latéral · dessus",
+  "Contrôle latéral · dessous",
+  "Triangle · garde dessous",
+  "Défendre un triangle",
 ];
 let practiceStart = 0;
 function grapplingState(f) {
@@ -38,7 +42,7 @@ function practice(f, index) {
   f.protect = 0;
   f.tape = [];
   f.cameraCut = true;
-  f.practiceLock = index === 7;
+  f.practiceLock = index === 7 || index === 11;
   for (const p of [f.a, f.b]) {
     p.x = -p.s * 0.33;
     p.z = 0;
@@ -63,6 +67,10 @@ function practice(f, index) {
   } else {
     f.ground = index >= 6 ? -1 : 1;
     f.level = Math.min(2, index - 3);
+    if (index >= 8) {
+      f.level = index <= 9 ? 3 : 0;
+      f.ground = index === 8 || index === 11 ? 1 : -1;
+    }
     if (f.practiceLock) f.b.chain = 2;
   }
 }
@@ -102,6 +110,7 @@ function changeHold(f, ground, level, clinch, technique = null) {
     at: f.elapsed,
     technique,
   };
+  f.practiceLock = false;
   f.ground = ground;
   f.level = level;
   f.clinch = clinch;
@@ -153,6 +162,12 @@ function tieUp(f, p) {
   );
   return true;
 }
+// Position numbers are saved in replay frames. The lateral branch (3)
+// connects half guard and mount without changing their original indices.
+const matLocks = ["Triangle", "Kimura", "Étranglement bras-tête", "Americana"];
+function triangleReady(f, p) {
+  return f.ground === -p.s && !f.level && p.chain >= 2;
+}
 function holdKeys(f, p) {
   if (f.lock)
     return {
@@ -199,6 +214,14 @@ function holdKeys(f, p) {
           : "Inverse",
         e: top || !f.level ? "Debout" : "Récupère",
       };
+  if (!f.clinch) {
+    if (top && f.level === 1 && f.posture) labels.l = "Latéral";
+    if (f.level === 3) {
+      labels.l = top ? "Montée" : "Récupère";
+      labels.u = top ? "Americana" : "Inverse";
+    }
+    if (triangleReady(f, p)) labels.i = "Triangle";
+  }
   if (f.grip && f.grip.side !== p.s) labels.e = "Bloque";
   if (!f.clinch && !top && f.level === 2 && !f.posture) labels.u = "Pont";
   return labels;
@@ -281,7 +304,8 @@ function grappleInput(f, k, p) {
         ? 1
         : 0.72
       : top
-        ? (0.76 + 0.16 * f.level) * (f.posture ? 1.32 : 1)
+        ? (0.76 + 0.16 * (f.level === 3 ? 1.5 : f.level)) *
+          (f.posture ? 1.32 : 1)
         : 0.86;
     p.energy -= cost;
     p.guard = false;
@@ -328,6 +352,8 @@ function grappleInput(f, k, p) {
         nearFence(f) ? 0.59 : 0.86,
       );
   }
+  if (k === "i" && triangleReady(f, p))
+    return attempt(f, p, "submit", matLocks[0], 18, 0.86);
   if (k === "i" || (!top && k === "u" && f.level === 2 && !f.posture))
     return attempt(
       f,
@@ -354,28 +380,28 @@ function grappleInput(f, k, p) {
   }
   if (top && (k === "l" || (!f.level && k === "u"))) {
     if (f.level === 2) return attempt(f, p, "pin", "Maintien", 6, 0.57);
-    return attempt(
+    const next = f.level === 0 ? 1 : f.level === 1 && f.posture ? 3 : 2;
+    const ok = attempt(
       f,
       p,
       "pass",
-      f.level ? "Passage en montée" : "Passage en demi-garde",
+      next === 3
+        ? "Passage latéral"
+        : next === 2
+          ? "Passage en montée"
+          : "Passage en demi-garde",
       10,
       0.71,
     );
+    if (ok) f.grip.next = next;
+    return ok;
   }
   if (k === "u" && top) {
     if (p.chain < 2) {
       if (p === f.a) cue("Place deux frappes nettes");
       return false;
     }
-    return attempt(
-      f,
-      p,
-      "submit",
-      f.level === 1 ? "Kimura" : "Étranglement bras-tête",
-      18,
-      0.82,
-    );
+    return attempt(f, p, "submit", matLocks[f.level], 18, 0.82);
   }
   return false;
 }
@@ -390,19 +416,19 @@ function advanceHold(f) {
   switch (m.kind) {
     case "pass": {
       const hits = p.chain;
-      changeHold(f, p.s, f.level + 1, 0);
+      changeHold(f, p.s, m.next, 0);
       p.chain = hits;
       p.passes++;
       p.score += 2;
       break;
     }
     case "recover":
-      changeHold(f, -p.s, f.level - 1, 0);
+      changeHold(f, -p.s, f.level === 3 ? 1 : f.level - 1, 0);
       p.escapes++;
       p.score += 1;
       break;
     case "bridge":
-      if (f.level > 0) changeHold(f, -p.s, f.level - 1, 0);
+      if (f.level > 0) changeHold(f, -p.s, f.level === 3 ? 1 : f.level - 1, 0);
       else f.posture = false;
       q.stun = 0.58;
       q.chain = 0;
@@ -474,7 +500,7 @@ function startLock(f, p) {
   const skill = (f.a.p.s[3] - f.b.p.s[3]) * 0.003;
   f.lock = {
     side: p.s,
-    name: f.level === 1 ? "Kimura" : "Étranglement bras-tête",
+    name: matLocks[f.level],
     at: f.elapsed,
     beat: 0,
     score: 0,
@@ -496,7 +522,9 @@ function lockBeat(f, k) {
   const m = f.lock;
   if (!m || f.phase !== "live") return;
   if (k && (!lockKeys.includes(k) || f.elapsed - m.at < 0.105)) return;
-  if (k === m.required[m.beat]) m.score++;
+  const correct = k === m.required[m.beat];
+  if (correct) m.score++;
+  m.resisted = correct === (m.side === -1);
   m.beat++;
   m.at = f.elapsed;
   f.freeze = 0.028;
@@ -523,10 +551,11 @@ function lockBeat(f, k) {
       : "Prise perdue · Réessaie";
     f.lessonUntil = f.elapsed + 2;
   }
-  if (finished || f.practice === 7) {
+  if (finished || f.practice === 7 || f.practice === 11) {
     rise();
   } else {
-    changeHold(f, attacker.s, Math.max(0, f.level - 1), 0);
+    // When the bottom fighter loses a triangle, the defender stays on top.
+    changeHold(f, f.ground, f.level === 3 ? 1 : Math.max(0, f.level - 1), 0);
     attacker.stun = 0.62;
   }
   cue(mode === 2 ? f.lesson : "Prise défendue", 1);
@@ -539,7 +568,9 @@ function holdBot(f, dt) {
     p.guard = false;
     if (
       f.practiceLock &&
-      f.ground === -1 &&
+      (f.practice === 11
+        ? f.ground === 1 && f.level === 0
+        : f.ground === -1 && f.level === 2) &&
       !f.lock &&
       !f.grip &&
       f.gtime > 1.3
@@ -588,6 +619,12 @@ function holdBot(f, dt) {
       (submission || Math.random() < (wrestler ? 0.45 : 0.24))
     )
       k = "u";
+    else if (
+      f.level === 1 &&
+      (wrestler || submission) &&
+      (f.posture || Math.random() < 0.35)
+    )
+      k = f.posture ? "l" : "i";
     else if (!f.level)
       k = pick(
         submission || wrestler ? ["l", "l", "l", "j"] : ["l", "j", "k", "i"],
@@ -595,7 +632,9 @@ function holdBot(f, dt) {
     else if (submission) k = pick(["j", "j", "k", "o"]);
     else
       k = pick(["k", "j", f.level < 2 ? "l" : "k", "o", f.posture ? "k" : "i"]);
-  } else
+  } else if (triangleReady(f, p) && p.energy >= 18) k = "i";
+  else if (submission && !f.level && Math.random() < 0.63) k = "j";
+  else
     k = pick(
       submission || wrestler
         ? ["l", "i", "j", "u", "u"]
@@ -697,21 +736,32 @@ function grappleHUD(f) {
         ? "Genou ou projection"
         : "Avance pour le plaquer"
       : "Inverse ou sors du clinch"
-    : dominant
-      ? f.level === 0
-        ? "Passe en demi-garde"
-        : f.a.chain < 2
-          ? "Frappes nettes · " + f.a.chain + "/2"
-          : f.level === 1
-            ? "Kimura disponible"
-            : "Étranglement disponible"
-      : f.level
+    : !dominant
+      ? f.level
         ? "Pont ou reprise de garde"
-        : "Relève-toi ou inverse";
-  let fill = f.clinch ? (nearFence(f) ? 1 : 0.36) : (1 + (f.level || 0)) / 3;
+        : triangleReady(f, f.a)
+          ? "I / Y · Triangle"
+          : "Triangle · Frappes nettes " + f.a.chain + "/2"
+      : f.level === 0
+        ? "Passe en demi-garde"
+        : f.level === 1 && f.posture
+          ? "L · Latéral / " +
+            (f.a.chain >= 2 ? "U · Kimura" : "Frappes " + f.a.chain + "/2")
+          : f.a.chain >= 2
+            ? matLocks[f.level] + " disponible"
+            : f.level === 1
+              ? "I puis L · Latéral / L · Montée"
+              : "Frappes nettes · " + f.a.chain + "/2";
+  let fill = f.clinch
+    ? nearFence(f)
+      ? 1
+      : 0.36
+    : [0.25, 0.5, 1, 0.75][f.level || 0];
   let title = grappleLabel(f);
   if (f.lock) {
     role = defending ? "Défends" : "Soumets";
+    if (m.beat && f.elapsed - m.at < 0.36)
+      role = m.resisted === defending ? "✓ Juste" : "Raté";
     const k = lockKeys.indexOf(highlight);
     const button = ["J / A", "K / B", "L / X", "I / Y"][k];
     hint =

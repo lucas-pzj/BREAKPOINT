@@ -65,7 +65,7 @@ function localPose(f, p) {
     mix(target.legs[i], from.legs[i], ["thigh", "knee", "foot"]);
     mix(target.arms[i], from.arms[i], ["shoulder", "elbow", "hand"]);
   }
-  for (const key of ["twist", "tilt", "pelvis", "toe", "pivot"])
+  for (const key of ["twist", "tilt", "pelvis", "toe", "pivot", "turn"])
     target[key] += (from[key] - target[key]) * (1 - blend);
   if (prev.technique) projectPose(f, p, target, from, blend);
   return target;
@@ -399,6 +399,13 @@ function stance(f, p) {
     bridge = m?.kind === "bridge" || m?.kind === "reverse" ? move : 0,
     pin = f.lock ? 1 : 0,
     kimura = pin && level === 1,
+    lateralHold = level === 3,
+    triangle = pin && level === 0,
+    // Each defended prompt creates a brief frame against the attacker.
+    brace = f.lock?.resisted
+      ? Math.sin(Math.PI * clamp((t - f.lock.at) / 0.39, 0, 1))
+      : 0,
+    hipEscape = m?.kind === "recover" ? move : 0,
     pressDown = clamp(0.58 * (hook + jab) + 0.88 * pin + 0.46 * effort, 0, 1),
     lift = f.posture ? 1 : 0,
     throwKnee = f.clinch && k === "k" ? A : 0;
@@ -423,9 +430,13 @@ function stance(f, p) {
     chest = V(-0.334, 0.159 + 0.025 * crumple + 0.025 * bridge, 0);
     head = V(-0.546 - 0.036 * hit, 0.158 + 0.018 * guard, 0.09 * R.turn);
     neck = V(-0.438, 0.145, 0);
-    twist = 0.17 * effort;
+    twist = 0.17 * effort + 0.34 * hipEscape;
+    hip.z -= 0.16 * hipEscape;
+    hip.y += 0.084 * hipEscape;
+    if (triangle) hip.y += 0.116 - 0.035 * brace;
+    else if (pin) chest.y += 0.067 * brace;
   } else if (top) {
-    const x = [0.3, 0.455, 0.635][level];
+    const x = [0.3, 0.455, 0.635, 0.83][level];
     hip = V(
       x - 0.05 * move,
       0.397 + 0.075 * lift + 0.07 * bridge,
@@ -441,6 +452,18 @@ function stance(f, p) {
     neck = chest.clone().add(V(0.072, 0.067, 0));
     head = neck.clone().add(V(0.077 - 0.045 * hit, 0.066, 0));
     twist = 0.08 + 0.46 * jab - 0.51 * hook + 0.19 * effort;
+    if (lateralHold) {
+      hip.set(0.837, 0.33 + 0.07 * bridge, 0.479 - 0.135 * move);
+      chest.set(0.977, 0.424 + 0.174 * lift + breath - 0.052 * pin, -0.018);
+      neck = chest.clone().add(V(0.038, 0.044, -0.086));
+      head = neck.clone().add(V(0.041, 0.045, -0.081));
+      twist = 1.28 + 0.31 * jab - 0.37 * hook;
+    }
+    if (triangle) {
+      chest.set(0.729, 0.473 + 0.115 * brace, 0.036);
+      neck = chest.clone().add(V(0.076, 0.009, 0));
+      head = neck.clone().add(V(0.095, 0.012, 0.014));
+    }
   }
   const arriving = f.walkout?.side === s || f.entrancePreview != null,
     progress = arriving ? (f.entrancePreview ?? f.walkout.progress) : 0,
@@ -650,7 +673,24 @@ function stance(f, p) {
         hand.x -= 0.28 * motion.load;
       }
       hand.lerp(V(body ? 0.805 : 1.165, body ? 0.324 : 0.316, r * 0.05), near);
-      if (pin)
+      if (lateralHold) {
+        thigh.copy(hip).add(V(r * 0.104, 0, r * 0.028));
+        knee.set(0.816 + r * 0.29, 0.097, 0.285 + 0.116 * move);
+        foot.set(0.789 + r * 0.337, 0.069, 0.691);
+        hand.lerp(
+          V(front ? 1.26 : 0.724, 0.193, -0.243),
+          1 - Math.max(near, guard, lift),
+        );
+      }
+      if (pin && lateralHold)
+        hand = V(front ? 1.332 : 1.027, 0.223 + 0.091 * brace, -0.322);
+      else if (triangle)
+        hand = V(
+          front ? 0.684 : 0.759,
+          0.397 + 0.135 * brace,
+          front ? 0.26 : -0.173,
+        );
+      else if (pin)
         hand = kimura
           ? V(front ? 0.93 : 0.822, 0.303, front ? 0.36 : 0.27)
           : V(1.134, front ? 0.138 : 0.28, front ? -0.097 : 0.073);
@@ -671,7 +711,20 @@ function stance(f, p) {
       hand = V(-0.136, 0.562, r * 0.174);
       hand.lerp(V(-0.484, 0.336, r * 0.104), guard);
       hand.lerp(V(-0.226, body ? 0.576 : 0.812, r * 0.078), near);
-      if (pin) {
+      if (hipEscape) {
+        knee.x -= 0.23 * hipEscape;
+        knee.z -= 0.112 * hipEscape;
+        hand.x -= 0.16 * hipEscape;
+      }
+      if (triangle) {
+        knee = V(front ? -0.201 : -0.109, front ? 0.512 : 0.548, r * 0.231);
+        foot = V(front ? -0.167 : -0.243, front ? 0.678 : 0.608, -r * 0.102);
+        hand = V(-0.247, 0.624 - 0.072 * brace, r * 0.137);
+      } else if (pin && lateralHold) {
+        hand = front
+          ? V(-0.672, 0.213 + 0.091 * brace, 0.322)
+          : V(-0.341, 0.443 + 0.057 * brace, -0.245);
+      } else if (pin) {
         if (kimura && !front) hand = V(-0.257, 0.302, -0.362);
         else if (!kimura && front) hand = V(-0.601, 0.272, -0.068);
         else hand = V(-0.428, 0.423 + 0.05 * Math.sin(t * 19), r * 0.158);
@@ -741,7 +794,11 @@ function stance(f, p) {
       ),
     );
     if (down && kimura && !front) elbow = V(-0.473, 0.165, -0.401);
-    if (top && pin && !kimura && front) elbow = V(1.226, 0.154, 0.174);
+    if (top && pin && level === 2 && front) elbow = V(1.226, 0.154, 0.174);
+    if (down && pin && lateralHold && front)
+      elbow = V(-0.355, 0.159 + 0.097 * brace, 0.404);
+    if (pin && !triangle && !lateralHold && down && (kimura ? front : !front))
+      hand.y += 0.115 * brace;
     legs.push({
       thigh,
       knee,
@@ -892,10 +949,13 @@ function stance(f, p) {
     legs,
     arms,
     twist,
-    turn: arriving
-      ? 0.28 * Math.sin(progress * 6)
-      : R.turn +
-        (landing?.drift || 0) * fall * (landing?.zone === "body" ? 3 : 1),
+    turn:
+      lateralHold && top
+        ? 1.18
+        : arriving
+          ? 0.28 * Math.sin(progress * 6)
+          : R.turn +
+            (landing?.drift || 0) * fall * (landing?.zone === "body" ? 3 : 1),
     pivot: kick ? motion.rotate : 0,
     toe: kick ? (high ? 0.37 : -0.4) * A - 0.32 * motion.chamber : 0,
     pelvis: standing
@@ -2493,8 +2553,11 @@ function buildArena(f, mount = view, sharedRenderer = null) {
             Math.max(0, 1.14 - f.delay) *
             (f.visualPhase === "out" && f.method !== "Décision" ? 1 : 0);
       if (collapse) y -= collapse * (close ? 0.22 : 0.18);
+      const sideView =
+        (f.level === 3 ? blend : 0) + (f.previous?.level === 3 ? 1 - blend : 0);
       const angle =
         (f.cameraSpin ?? f.spin) -
+        sideView * 1.04 -
         orbit -
         ground * 0.28 +
         0.34 *
@@ -2505,10 +2568,12 @@ function buildArena(f, mount = view, sharedRenderer = null) {
         0.27 * (blend * f.ground + (1 - blend) * (f.previous?.ground || 0));
       const focusX = camX + pan * Math.cos(f.spin),
         focusZ = camZ + pan * Math.sin(f.spin);
-      const arm = zoom * (1 - 0.16 * ground);
+      const arm = zoom * (1 - 0.16 * ground - 0.23 * sideView);
       camera.position.set(
         focusX - sn * arm + shake(),
-        y + zoom * (0.139 + ground * 0.42 + collapse * 0.16) + shake(),
+        y +
+          zoom * (0.139 + ground * 0.42 + sideView * 0.24 + collapse * 0.16) +
+          shake(),
         focusZ + cs * arm + shake(),
       );
       camera.lookAt(focusX, y - (small ? 0.036 * zoom : 0) + shake(), focusZ);
