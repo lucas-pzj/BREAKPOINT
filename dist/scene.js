@@ -170,6 +170,17 @@ function strikeMotion(u) {
     load: Math.sin(Math.PI * Math.min(1, progress / (early + 0.38))),
   };
 }
+// One foot stays on the mat while the other recovers. Phase is measured
+// from distance travelled, so slowing down also slows the step.
+function footCycle(phase, cadence) {
+  const u = (((phase / Math.PI + 0.5) % 2) + 2) % 2;
+  const swing = u < 1;
+  const travel = swing ? 2 * u * u * (3 - 2 * u) - u - 0.5 : 1.5 - u;
+  return {
+    offset: (travel * Math.PI) / cadence,
+    lift: swing ? Math.sin(Math.PI * u) ** 2 : 0,
+  };
+}
 function reaction(f, p) {
   const h = p.impact,
     age = h ? f.elapsed - h.at : 1;
@@ -185,12 +196,26 @@ function reaction(f, p) {
   const leg = h?.zone === "leg" ? force : 0;
   const ribs = h?.zone === "body" ? force : 0;
   const guard = h?.zone === "guard" ? force : 0;
-  const turn = face * (h?.k === "j" ? -0.14 : h?.k === "i" ? 0.57 : 0.45);
+  // A glancing impact can turn the jaw in either direction. The trunk
+  // follows the head a few frames later, then the rear leg catches the weight.
+  const skew = h?.push ? clamp((h.lateral || 0) / h.push, -0.65, 0.65) : 0;
+  const turn =
+    face *
+    clamp(
+      (h?.k === "j" ? -0.14 : h?.k === "i" ? 0.31 : 0.21) + skew * 0.68,
+      -0.65,
+      0.68,
+    );
+  const lag = clamp((age - 0.035) / 0.31, 0, 1);
+  const follow =
+    h?.zone === "head" && !h.ground
+      ? Math.sin(Math.PI * lag) ** 2 * h.strength
+      : 0;
   const brace =
     h && age >= 0 && age < 0.46 && h.push
       ? Math.sin((Math.PI * age) / 0.46) ** 2 * h.strength
       : 0;
-  return { face, leg, ribs, guard, turn, force, brace };
+  return { face, leg, ribs, guard, turn, force, brace, follow };
 }
 function expression(f, p) {
   const t = f.walkout?.time ?? f.elapsed,
@@ -254,11 +279,15 @@ function stance(f, p) {
     walk = p.stride * (1 - p.legs * 0.6),
     lateral = p.shuffle * s * (1 - p.legs * 0.5),
     pace = Math.hypot(walk, lateral),
+    tired =
+      !f.ground && !f.clinch && !f.studio && !f.walkout
+        ? clamp((48 - p.energy) / 42, 0, 1) * (1 - A) * (1 - Number(p.guard))
+        : 0,
     limp = p.legs * Math.max(0, Math.sin(p.steps)) * pace,
     bounce = pace * (0.014 + 0.021 * Math.cos(p.steps * 2)),
     roll = Math.sin(p.steps) * 0.065 * pace,
     yaw = u && !f.ground ? shortestAngle(u.aim - f.spin) * A : 0,
-    breath = 0.017 * Math.sin(t * 5 + s) - bounce,
+    breath = (0.017 + 0.013 * tired) * Math.sin(t * 5 + s) - bounce,
     guard = +p.guard,
     shift =
       0.135 * (jab + hook) -
@@ -267,11 +296,14 @@ function stance(f, p) {
       0.22 * slip +
       0.16 * crumple +
       0.28 * shot -
-      0.098 * hit -
+      0.064 * hit -
+      0.068 * R.follow -
       0.105 * (kick ? A : 0),
     bend =
       (u?.technique === "sweep" ? 0.13 : 0.32) * shot +
       limp * 0.12 +
+      0.055 * tired +
+      0.062 * R.follow +
       0.06 * guard +
       0.23 * slip +
       0.135 * body +
@@ -279,12 +311,13 @@ function stance(f, p) {
       0.085 * R.leg +
       0.045 * load;
   let hip = V(
-      0.028 * walk +
+      0.028 * walk -
+        0.044 * R.follow +
         0.05 * (jab + hook) +
         (kick ? (high ? 0.33 : 0.105) * A : 0) -
         0.07 * R.leg,
       0.88 + breath - 0.5 * bend + (kick && high ? 0.105 * A : 0),
-      0.032 * lateral + roll * 0.48 + 0.06 * R.leg,
+      0.032 * lateral - 0.042 * Math.cos(p.steps) * pace + 0.06 * R.leg,
     ),
     chest = V(
       0.07 + shift + 0.055 * walk,
@@ -405,12 +438,14 @@ function stance(f, p) {
     let front = r === 1,
       near = front ? jab : hook,
       phaseFoot = p.steps + (front ? 0 : Math.PI),
-      step = Math.sin(phaseFoot),
-      lift = Math.max(0, Math.cos(phaseFoot)),
+      cycle = footCycle(phaseFoot, stepCadence(p)),
+      step =
+        cycle.offset / Math.max(0.45, Math.hypot(p.stride, p.shuffle * 0.92)),
+      lift = cycle.lift,
       foot = V(
-        r * 0.304 + step * walk * 0.16,
-        0.065 + lift * pace * 0.095,
-        r * 0.176 + step * lateral * 0.124 + 0.025 * roll,
+        r * 0.304 + step * walk,
+        0.065 + lift * pace * (0.082 - 0.022 * tired),
+        r * 0.176 + step * lateral * 0.92,
       ),
       thigh = hip.clone().add(V(0.04 * r, 0, r * 0.105)),
       knee;
@@ -450,6 +485,11 @@ function stance(f, p) {
         0.065 + 0.107 * stride * Math.max(0, r * Math.cos(gait)),
         r * 0.124,
       );
+    // Keep the planted ankle in reach when the stride opens up.
+    if (!kick && !arriving && !f.ground && !f.clinch && pace > 0.01) {
+      const gap = thigh.distanceTo(foot);
+      if (gap > 0.894) thigh.y -= gap - 0.894;
+    }
     knee = joint(thigh, foot, 0.449, V(1, 0.22, r * 0.21 + 0.4 * lateral));
     if (kick && !front) {
       // Open the hip. Keep the low kick on the outside of the lead thigh.
@@ -468,6 +508,9 @@ function stance(f, p) {
       hand = V(front ? 0.46 : 0.23, front ? 1.43 : 1.515, r * 0.166);
     hand.y += breath + 0.02 * Math.sin(t * 6 + r) + r * roll * 0.6;
     hand.z += 0.093 * lateral + roll;
+    hand.y -= tired * (front ? 0.165 : 0.105);
+    hand.x -= 0.055 * R.follow;
+    hand.z += r * 0.075 * R.follow;
     hand.lerp(
       V(0.246 - 0.115 * R.guard, 1.615 + 0.06 * R.guard, r * 0.09),
       guard,
@@ -611,7 +654,13 @@ function stance(f, p) {
     );
     if (down && kimura && !front) elbow = V(-0.473, 0.165, -0.401);
     if (top && pin && !kimura && front) elbow = V(1.226, 0.154, 0.174);
-    legs.push({ thigh, knee, foot, r });
+    legs.push({
+      thigh,
+      knee,
+      foot,
+      r,
+      pitch: arriving || f.ground || f.clinch || kick ? 0 : -0.23 * pace * lift,
+    });
     arms.push({ shoulder, elbow, hand, r });
   }
   // Pose from the recorded clock, including when seeking backwards in a replay.
@@ -624,48 +673,97 @@ function stance(f, p) {
     };
     const fold = zone === "body",
       buckle = zone === "leg";
-    const sink = curve(fall / 0.82),
+    const side = drift < 0 ? -1 : 1;
+    const curl = fold && !wall ? curve((fall - 0.42) / 0.58) : 0;
+    const lean =
+      (fold ? 1.12 : buckle ? 0.42 : 0.15) * side * curve((fall - 0.37) / 0.63);
+    const sink = curve(fall / (buckle ? 0.69 : wall ? 0.91 : 0.82)),
       settle = curve((fall - 0.22) / 0.78);
     const rebound = clamp((1.55 - f.delay - landing.duration) / 0.2, 0, 1);
-    const bounce = 0.036 * Math.sin(Math.PI * rebound) * (wall ? 0.4 : 1);
+    const bounce =
+      (fold ? 0.012 : 0.031) * Math.sin(Math.PI * rebound) * (wall ? 0.4 : 1);
+    const slide = wall ? 0.065 * Math.sin(Math.PI * curve(fall / 0.75)) : 0;
     const bow = Math.sin(Math.PI * fall);
     const angle =
       (wall ? 0.36 : 1.56) * settle -
+      0.07 * curl -
       (fold ? 0.84 : buckle ? 0.31 : 0.04) * bow;
     const base = V(
       (wall ? -0.12 : fold ? -0.24 : -0.39) * sink,
-      0.133 + bounce * 0.2,
+      0.133 + bounce * 0.2 + slide,
       drift * sink * 0.52,
     );
     hip.lerp(base, sink);
-    const spine = V(-Math.sin(angle), Math.cos(angle), drift * bow).normalize();
+    const spine = V(
+      -Math.sin(angle),
+      Math.cos(angle),
+      drift * bow + 0.42 * side * curl,
+    ).normalize();
     chest.lerp(hip.clone().addScaledVector(spine, 0.53), curve(fall * 4));
     chest.y += bounce;
     neck.lerp(chest.clone().addScaledVector(spine, 0.109), curve(fall * 4));
     head.lerp(neck.clone().addScaledVector(spine, 0.108), curve(fall * 4));
     head.y = Math.max(0.126, head.y + bounce);
-    twist *= 1 - settle;
+    head.z += side * 0.045 * curl;
+    const rollAxis = V(
+      Math.cos(angle) * Math.sin(lean),
+      Math.sin(angle) * Math.sin(lean),
+      Math.cos(lean),
+    );
+    twist = twist * (1 - settle) + lean;
     for (const { thigh, knee, foot, r } of legs) {
       const blend = curve(fall * 3);
-      thigh.lerp(hip.clone().add(V(0, 0, r * 0.107)), blend);
+      thigh.lerp(hip.clone().addScaledVector(rollAxis, r * 0.098), blend);
       foot.lerp(
-        V(base.x + (r === 1 ? 0.79 : buckle ? 0.42 : 0.61), 0.077, r * 0.218),
+        V(
+          base.x +
+            (fold
+              ? 0.39 + r * 0.08
+              : buckle
+                ? r === 1
+                  ? 0.36
+                  : 0.74
+                : r === 1
+                  ? 0.79
+                  : 0.61),
+          0.077,
+          base.z + r * 0.218 - side * 0.13 * curl,
+        ),
         curve((fall - (r === 1 ? 0.16 : 0)) / 0.84),
       );
       foot.y += 0.094 * bow * (r === 1 ? 0.4 : 1);
+      foot.y +=
+        (buckle && r === 1 ? 0.14 : 0.042) *
+        Math.sin(Math.PI * curve((fall - 0.48) / 0.52));
+      foot.y += bounce * (r === 1 ? 1.4 : 0.3);
       knee.lerp(
-        joint(thigh, foot, 0.448, V(0.68, 1, r * (buckle ? 1.32 : 0.49))),
+        joint(
+          thigh,
+          foot,
+          0.448,
+          V(0.68, 1, fold ? -side * 1.7 : r * (buckle ? 1.32 : 0.49)),
+        ),
         blend,
       );
     }
     for (const { shoulder, elbow, hand, r } of arms) {
-      shoulder.lerp(chest.clone().add(V(0, 0, 0.197 * r)), curve(fall * 4));
+      shoulder.lerp(
+        chest.clone().addScaledVector(rollAxis, 0.197 * r),
+        curve(fall * 4),
+      );
+      shoulder.y = Math.max(0.086, shoulder.y);
       const reach = wall
         ? V(0.204, 0.091, r * 0.403)
         : V(base.x - 0.165, 0.099, r * 0.59 + base.z);
       if (fold)
-        reach.set(base.x - 0.06, wall ? 0.29 : 0.24, base.z + r * 0.154);
-      hand.lerp(reach, curve((fall - 0.06) / 0.94));
+        reach.set(
+          base.x - 0.06,
+          wall ? 0.29 : 0.24,
+          base.z - side * 0.13 + r * 0.154,
+        );
+      const lag = r === side ? 0.135 : 0.035;
+      hand.lerp(reach, curve((fall - lag) / (1 - lag)));
+      hand.y += bounce * (r === side ? 1.7 : 0.6);
       const axis = hand.clone().sub(shoulder);
       if (axis.length() > 0.68) hand.copy(shoulder).add(axis.setLength(0.68));
       elbow.lerp(
@@ -706,7 +804,8 @@ function stance(f, p) {
     twist,
     turn: arriving
       ? 0.28 * Math.sin(progress * 6)
-      : R.turn + (landing?.drift || 0) * fall,
+      : R.turn +
+        (landing?.drift || 0) * fall * (landing?.zone === "body" ? 3 : 1),
     pivot: kick ? motion.rotate : 0,
     fall,
     down,
@@ -1832,7 +1931,11 @@ function buildArena(f, mount = view, sharedRenderer = null) {
           facing +
             (i ? 0.65 * (1 - P.pivot) : -0.1 - 1.6 * P.pivot) -
             p.shuffle * s * 0.24,
-          P.top ? -1.1 : P.down ? 0.65 : i ? -0.08 * P.pivot : 0,
+          P.top
+            ? -1.1
+            : P.down
+              ? 0.65
+              : P.legs[i].pitch + (i ? -0.08 * P.pivot : 0),
           "YZX",
         );
         l.sh.position.set(foot.x, 0.011, foot.z);

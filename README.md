@@ -4,6 +4,12 @@
 
 <img src="dist/assets/cover.webp" width="300" alt="Jaquette de BREAKPOINT">
 
+## Version 15 · Appuis et impacts
+
+En entraînement, avance, recule et tourne autour du partenaire. Le pied d’appui reste posé pendant que l’autre revient en garde. Quand le cardio baisse, les mains descendent au repos. La garde manuelle reste disponible.
+
+Sur un impact à la tête, le buste suit le mouvement de la mâchoire avec un léger décalage. En cas de KO, la zone touchée, la direction du coup et la proximité de la cage modifient la chute. Utilise le ralenti pour revoir la séquence.
+
 ## Version 14 · Soir de combat
 
 Dans **Combat rapide → Organisation**, compare l’UFC (Nuit rouge), le PFL (Glace) et le RIZIN (Tokyo néon). Les organisations du catalogue se partagent huit ambiances originales. Les combats pour le titre en carrière ajoutent des touches dorées. La géométrie de la cage reste identique.

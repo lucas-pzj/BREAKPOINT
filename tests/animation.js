@@ -243,3 +243,59 @@ console.log(
     "V10 · 5 styles, 3 difficultés, mémoire sur 8 gestes, garde, feinte, fatigue, interruption et sparring vérifiés.",
   );
 }
+
+// V15. Track a planted ankle in world space over most of a support phase.
+for (const sign of [-1, 1]) {
+  const f = duel(),
+    p = f.a;
+  p.stride = p.walk = sign;
+  p.steps = 0.55 * Math.PI;
+  const support = pose(f, p).legs[0].foot;
+  for (let i = 0; i < 18; i++) {
+    movePair(f, 0.01);
+    const P = pose(f, p);
+    assert(P.legs[0].foot.distanceTo(support) < 0.001);
+    assert(P.legs[1].foot.y > support.y);
+  }
+}
+{
+  const f = duel(),
+    p = f.b;
+  const fresh = pose(f, p);
+  p.energy = 0;
+  const tired = pose(f, p);
+  assert(tired.arms[0].hand.y < fresh.arms[0].hand.y - 0.12);
+  p.guard = true;
+  assert(pose(f, p).arms[0].hand.y > fresh.arms[0].hand.y);
+  p.guard = false;
+  p.impact = {
+    at: 0,
+    k: "k",
+    zone: "head",
+    strength: 1,
+    push: 0.1,
+    lateral: 0.04,
+  };
+  f.elapsed = 0.03;
+  assert.equal(reaction(f, p).follow, 0);
+  f.elapsed = 0.18;
+  assert(reaction(f, p).follow > 0.95);
+  assert(reaction(f, p).turn > 0);
+  p.impact.lateral = -0.06;
+  assert(reaction(f, p).turn < 0);
+  f.phase = "out";
+  f.w = true;
+  f.delay = 0.4;
+  p.landing = { zone: "body", duration: 0.81, wall: false, drift: 0.21 };
+  const curled = pose(f, p);
+  p.landing.zone = "head";
+  const flat = pose(f, p);
+  assert(Math.abs(curled.arms[0].shoulder.y - curled.arms[1].shoulder.y) > 0.2);
+  assert(
+    curled.legs[0].foot.distanceTo(curled.hip) <
+      flat.legs[0].foot.distanceTo(flat.hip),
+  );
+}
+console.log(
+  "V15 · Appuis avant et arrière, fatigue, direction des impacts et repli au sol vérifiés.",
+);
