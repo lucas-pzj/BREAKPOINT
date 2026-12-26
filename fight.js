@@ -300,7 +300,7 @@ function combatant(p, s) {
     hits: 0,
     shots: 0,
     downs: 0,
-    points: 0,
+
     legs: 0,
     leftEye: 0,
     rightEye: 0,
@@ -430,7 +430,7 @@ function startFight(a, b, o, rounds) {
     spin: 0,
     cameraSpin: 0,
     go: 0,
-    history: [],
+
     tape: [],
   });
   if (mode === 2) practice(f, practiceStart);
@@ -1408,42 +1408,169 @@ function tick(f, dt) {
   }
   settle(f, dt);
 }
+// Local game rules. Only completed rounds count. Cumulative counters are
+// sampled at the bell so no strike or second of control counts twice.
+const panelWeights = [
+  [1.12, 0.16, 0.45, 0.65, 0.025],
+  [0.97, 0.34, 0.21, 1.35, 0.13],
+  [1, 0.82, 0.16, 0.45, 0.04],
+];
+function cornerTotals(p) {
+  return [
+    p.hits,
+    p.counters,
+    p.downs + p.reversals + p.passes + 2 * p.attempts,
+    p.controlTime,
+  ];
+}
+function judgeRound(f) {
+  const card = (f.card ??= { rounds: [], limit: f.rounds });
+  const round = [f.a, f.b].map((p, i) => {
+    const totals = cornerTotals(p);
+    const delta = totals.map((v, j) => v - (f.roundBase?.[i]?.[j] ?? 0));
+    return [p.score, ...delta];
+  });
+  f.roundBase = [cornerTotals(f.a), cornerTotals(f.b)];
+  const margin = round[0].map((v, i) => v - round[1][i]);
+  const scores = panelWeights.map((weights) => {
+    const lead = weights.reduce(
+      (sum, w, i) =>
+        sum + w * (i === 4 ? clamp(margin[i], -25, 25) : margin[i]),
+      0,
+    );
+    if (Math.abs(lead) < 0.24) return [10, 10];
+    const loser = Math.abs(lead) >= 46 && Math.abs(margin[0]) >= 36 ? 8 : 9;
+    return lead > 0 ? [10, loser] : [loser, 10];
+  });
+  card.rounds.push({ scores, stats: round.map((row) => row.map(Math.round)) });
+  return scores;
+}
+function judgeTotals(card) {
+  return panelWeights.map((_, j) =>
+    [0, 1].map((i) => card.rounds.reduce((sum, r) => sum + r.scores[j][i], 0)),
+  );
+}
+function votesFor(scores) {
+  const a = scores.filter(([x, y]) => x > y).length;
+  const b = scores.filter(([x, y]) => y > x).length;
+  const count = Math.max(a, b);
+  return {
+    a,
+    b,
+    winner: count < 2 ? 0 : a > b ? 1 : -1,
+    label:
+      count < 2
+        ? "Égalité"
+        : count === 3
+          ? "Décision unanime"
+          : a + b === 3
+            ? "Décision partagée"
+            : "Décision majoritaire",
+  };
+}
+function scoreSheet(card, expanded = false) {
+  if (!card?.rounds?.length) return "";
+  const totals = judgeTotals(card);
+  const cell = ([x, y]) =>
+    '<td class="' +
+    (x > y ? "forA" : y > x ? "forB" : "") +
+    '">' +
+    Number(x) +
+    " – " +
+    Number(y) +
+    "</td>";
+  const row = (name, scores) =>
+    '<tr><th scope="row">' +
+    name +
+    "</th>" +
+    scores.map(cell).join("") +
+    "</tr>";
+  return (
+    '<details class="scoreSheet" ' +
+    (expanded ? "open" : "") +
+    '><summary>Cartes des juges</summary><div class="scoreKey"><b>Toi</b> / <b>IA</b> · Rounds terminés</div><table><thead><tr><th>Round</th><th>Juge 1</th><th>Juge 2</th><th>Juge 3</th></tr></thead><tbody>' +
+    card.rounds
+      .map((r, i) =>
+        row(
+          i < card.limit ? "R" + (i + 1) : "Prol. " + (i + 1 - card.limit),
+          r.scores,
+        ),
+      )
+      .join("") +
+    "</tbody><tfoot>" +
+    row("Total", totals) +
+    "</tfoot></table>" +
+    "<small>Chaque juge donne la priorité aux actions efficaces. Le premier valorise les impacts et les contres, le deuxième la lutte et le troisième le volume de frappes.</small>" +
+    card.rounds
+      .map(
+        (r, i) =>
+          "<details><summary>" +
+          (i < card.limit
+            ? "Round " + (i + 1)
+            : "Prolongation " + (i + 1 - card.limit)) +
+          " · Détail des échanges</summary>" +
+          [
+            "Points d’action",
+            "Frappes réussies",
+            "Contres",
+            "Actions de lutte¹",
+            "Contrôle (s)",
+          ]
+            .map(
+              (n, j) =>
+                '<div class="between"><b>' +
+                Number(r.stats[0][j]) +
+                "</b><small>" +
+                n +
+                "</small><b>" +
+                Number(r.stats[1][j]) +
+                "</b></div>",
+            )
+            .join("") +
+          "<small>¹ Projections, passages et renversements. Une tentative de soumission compte double.</small></details>",
+      )
+      .join("") +
+    "</details>"
+  );
+}
 function bell() {
   let f = F;
-  audio("gong");
+  if (f.phase !== "live") return;
   f.lock = null;
   f.grip = null;
-  let diff = f.a.score - f.b.score,
-    aw = diff >= 0 ? 10 : Math.abs(diff) > 44 ? 8 : 9,
-    bw = diff <= 0 ? 10 : diff > 44 ? 8 : 9;
-  f.a.points += aw;
-  f.b.points += bw;
-  f.history.push(aw + " – " + bw);
-  if (f.r === f.rounds)
-    return endFight(
-      f.a.points === f.b.points
-        ? f.a.hp === f.b.hp
-          ? f.a.hits >= f.b.hits
-          : f.a.hp > f.b.hp
-        : f.a.points > f.b.points,
-      "Décision",
-    );
+  const scores = judgeRound(f);
+  const round = votesFor(scores);
+  if (f.r === f.rounds) {
+    const decision = votesFor(judgeTotals(f.card));
+    if (decision.winner) {
+      f.finishName = decision.label + (f.overtime ? " · Prolongation" : "");
+      return endFight(decision.winner === 1, "Décision");
+    }
+    f.overtime = true;
+    f.rounds++;
+  }
+  audio("gong");
   f.phase = "break";
   f.corner = 0;
   pop(
-    "Fin du round " + f.r,
+    f.overtime ? "Égalité · Prolongation" : "Fin du round " + f.r,
     "<h3>" +
-      aw +
+      round.a +
       " – " +
-      bw +
-      "</h3><p>" +
-      (diff < 0
-        ? "Tu as perdu la reprise. Varie les coups et vise les jambes."
-        : "Garde la distance et surveille ton cardio.") +
+      round.b +
+      " voix</h3><p>" +
+      (f.overtime
+        ? "Aucun camp n’a deux voix au total. Reprise supplémentaire de 30 secondes."
+        : round.winner === 0
+          ? "Les juges ne départagent pas les deux coins sur cette reprise."
+          : round.winner < 0
+            ? "La majorité donne la reprise à ton adversaire."
+            : "Tu remportes la reprise.") +
       "</p>" +
+      scoreSheet(f.card) +
       tacticalHint(f) +
       cornerPanel(f) +
-      act("Round suivant", "nextRound()") +
+      act(f.overtime ? "Prolongation · 30 s" : "Round suivant", "nextRound()") +
       "<details><summary>Statistiques du combat</summary>" +
       summary() +
       "</details>",
@@ -1502,7 +1629,7 @@ function nextRound() {
   f.protect = 0;
   f.brain = 0.25;
   f.r++;
-  f.time = data.round;
+  f.time = f.overtime ? 30 : data.round;
   f.phase = "intro";
   f.restart = false;
   f.delay = 1.2;
@@ -1595,7 +1722,6 @@ function summary() {
       ["sweeps", "Balayages"],
       ["lifts", "Doubles legs"],
       ["hp", "Santé"],
-      ["points", "Points des rounds terminés"],
     ]
       .map(
         ([k, t]) =>
@@ -1607,10 +1733,7 @@ function summary() {
           Math.round(f.b[k]) +
           "</b></div>",
       )
-      .join("") +
-    "<small>" +
-    f.history.join(" / ") +
-    "</small>"
+      .join("")
   );
 }
 function result() {
@@ -1629,6 +1752,7 @@ function result() {
       " · Round " +
       f.r +
       "</em>" +
+      scoreSheet(f.card, f.method === "Décision") +
       damageReport(f.a, f.b) +
       ringsideReport(f) +
       "<details><summary>Statistiques du combat</summary>" +
@@ -1929,7 +2053,11 @@ function drawHUD(f) {
       ? "∞"
       : Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0");
   $("#round").textContent =
-    mode === 2 ? "LIBRE" : "R " + f.r + " / " + f.rounds;
+    mode === 2
+      ? "LIBRE"
+      : f.overtime
+        ? "PROL. " + (f.r - f.card.limit)
+        : "R " + f.r + " / " + f.rounds;
   for (let id of ["a", "b"]) {
     let p = f[id];
     $("#hp" + id).style.width = p.hp + "%";
@@ -1950,7 +2078,9 @@ function drawHUD(f) {
         ? "SPARRING"
         : f.restart
           ? "REPRISE"
-          : "ROUND " + f.r
+          : f.overtime
+            ? "PROLONGATION"
+            : "ROUND " + f.r
       : f.phase === "out" || f.phase === "result"
         ? f.finishName === "TKO · Arrêt médical"
           ? "ARRÊT MÉDICAL"

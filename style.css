@@ -2952,3 +2952,71 @@ html.zoomed #match .control * {
 .injuryReport b {
   color: #ffbe61;
 }
+
+/* V12 — Cartes de pointage */
+.scoreSheet {
+  background: #12161cff;
+  border: 1px solid #ffffff24;
+  border-left: 3px solid var(--l);
+  padding: 5px 12px 10px;
+  margin: 10px 0;
+  text-align: left;
+  width: 100%;
+  font-size: 14px;
+}
+.scoreSheet summary {
+  cursor: pointer;
+  color: var(--l);
+  font-weight: bold;
+  padding: 10px 0;
+  min-height: 40px;
+}
+.scoreSheet table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  margin: 9px 0;
+}
+.scoreSheet td,
+.scoreSheet th {
+  padding: 7px 1px;
+  text-align: center;
+  border-bottom: 1px solid #ffffff1c;
+}
+.scoreSheet th:first-child {
+  text-align: left;
+}
+.scoreSheet thead {
+  color: #c1c5cb;
+}
+.scoreSheet tfoot {
+  background: #ffffff09;
+  font-weight: bold;
+}
+.scoreSheet .forA,
+.scoreKey b:first-child {
+  color: var(--l);
+}
+.scoreSheet .forB,
+.scoreKey b:last-child {
+  color: var(--b);
+}
+.scoreSheet .between {
+  padding: 4px 0;
+}
+.scoreSheet small,
+.scoreKey {
+  font-size: 12px;
+  line-height: 1.45;
+  color: #c6cbd3;
+}
+@media (max-height: 470px) {
+  .scoreSheet td,
+  .scoreSheet th {
+    padding: 4px 1px;
+  }
+  .scoreSheet summary {
+    padding: 7px 0;
+  }
+}
