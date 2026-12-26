@@ -371,15 +371,17 @@ function showPanel(f, side) {
       return `<div class="versusRow"><b style="--score:${a}%">${a}</b>${n}<b style="--score:${b}%">${b}</b></div>`;
     })
     .join("");
+  const past = mode === 3 && data.career?.life?.records?.[f.b.p.i];
+  const series = past && past.wins + past.losses ? seriesName(past) : "";
   const title =
     mode === 3 && data.career.contract?.title
       ? "Ceinture en jeu"
       : mode === 1
         ? "Tournoi"
-        : "Face-à-face";
+        : series || "Face-à-face";
   const panel = side
     ? `<div class="lowerThird"><small>${side === 1 ? "01 / Ton coin" : "02 / Adversaire"} · ${cats[weight]}</small><strong>${esc(p.n)}</strong>${label(p)}</div>`
-    : `<div class="weighIn">${corner(f.a.p)}<div class="comparison"><strong>${title}</strong><small>${cats[weight]} · ${f.rounds} × ${f.time} s</small>${rows}</div>${corner(f.b.p)}</div>`;
+    : `<div class="weighIn">${corner(f.a.p)}<div class="comparison"><strong>${title}</strong><small>${series ? "Duels " + past.wins + " – " + past.losses : cats[weight]} · ${f.rounds} × ${f.time} s</small>${rows}</div>${corner(f.b.p)}</div>`;
   return `<div class="broadcast ${side ? "arrival" : "matchup"}" style="--corner:${side === -1 ? "var(--b)" : "var(--l)"}"><div class="venue"><b>BP</b> ${esc(f.o.n)} &nbsp; / &nbsp; ${esc(f.o.v)} · ${(f.spec || arenaTheme(f.o)).name}</div>${panel}<button class="skipShow" onclick="finishShow(F)">Passer  »</button><div class="showProgress"></div></div>`;
 }
 function advanceShow(f, dt) {

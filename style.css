@@ -3120,3 +3120,76 @@ html.zoomed #match .control * {
 #view canvas:not(.arenaCrowd) {
   position: relative;
 }
+.micStage {
+  display: grid;
+  grid-template-columns: 41% 1fr;
+  gap: 14px;
+  align-items: start;
+}
+.micCard {
+  background: linear-gradient(145deg, #222934, #0b0d13);
+  border-top: 3px solid var(--l);
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.micScore {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 10px 0 4px;
+  font: 24px BC;
+  color: var(--l);
+}
+.micCard .between {
+  font-size: 12px;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.micCard article {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 10px;
+}
+.micCard p {
+  font-size: 15px;
+  line-height: 1.32;
+  margin: 5px 0;
+}
+.micChoices.col {
+  gap: 7px;
+}
+.micChoices .bpOption {
+  padding: 10px;
+  text-align: left;
+  align-items: start;
+  min-height: 44px;
+}
+.micChoices .bpOption small {
+  line-height: 1.25;
+}
+@media (max-height: 450px) {
+  .micCard {
+    padding: 8px;
+  }
+  .micCard article {
+    margin-top: 6px;
+    padding-top: 5px;
+  }
+  .micCard p,
+  .micChoices b {
+    font-size: 14px;
+  }
+  .micChoices .bpOption {
+    padding: 7px;
+  }
+  .micStage small {
+    font-size: 12px;
+    letter-spacing: 0;
+  }
+  .micScore .pic {
+    max-width: 42px;
+  }
+  .micScore {
+    margin: 5px 0 2px;
+  }
+}

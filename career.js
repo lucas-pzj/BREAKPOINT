@@ -177,38 +177,108 @@ function contract(i, term = 0, target) {
   save();
   career();
 }
-function mediaDay() {
-  const q = data.career.contract;
-  if (!q || q.press) return;
+function seriesName(r) {
+  const n = r.wins + r.losses;
+  return n === 0
+    ? "Premier duel"
+    : n === 1
+      ? "Revanche"
+      : n === 2
+        ? "Trilogie"
+        : "Duel n° " + (n + 1);
+}
+function mediaContext(c, q) {
+  const r = circuit(c).records[q.foe.i] || { wins: 0, losses: 0, heat: 0 };
+  const last = r.history?.[0],
+    score = r.wins + " – " + r.losses;
+  const topic = q.title ? "La ceinture est en jeu. " : "";
+  const question = last
+    ? (last.win ? "Tu as gagné" : "Tu as perdu") +
+      " au round " +
+      last.round +
+      " (" +
+      last.method +
+      "). Qu’est-ce qui va changer ?"
+    : r.wins + r.losses
+      ? "Votre bilan est de " +
+        score +
+        ". Comment tu abordes les retrouvailles ?"
+      : [
+          "Comment tu vas passer sa garde ?",
+          "Tu vas accepter le combat à distance ?",
+          "Comment tu vas éviter le sol ?",
+          "Tu prends le risque de jouer au sol ?",
+          "Où tu comptes faire la différence ?",
+        ][q.foe.style];
+  const reply =
+    last?.press === 2 && !last.kept
+      ? "La dernière fois, tu promettais déjà un finish. On attend toujours."
+      : last?.challenge === 3 && !last.first
+        ? "La dernière fois, tu me donnais un round. Tu veux revoir les images ?"
+        : r.wins === 1 && r.losses === 1
+          ? "Une victoire partout. Ce soir, on règle ça."
+          : last?.win
+            ? "J’ai revu le round " +
+              last.round +
+              " cent fois. Tu ne m’auras pas deux fois comme ça."
+            : last
+              ? "Tu connais le résultat. Tu veux vraiment qu’on recommence ?"
+              : r.heat >= 65
+                ? "On s’est assez parlé. Le prochain mot, c’est le gong."
+                : [
+                    "Quand mon jab va partir, tu vas oublier ton plan.",
+                    "Tu vas sentir chaque low kick demain matin.",
+                    "Tu peux préparer ta défense. Tu finiras quand même au sol.",
+                    "Laisse-moi un bras et tu vas taper.",
+                    "J’ai regardé tes appuis. Je sais déjà où tu vas aller.",
+                  ][q.foe.style];
+  return { r, score, question: topic + question, reply };
+}
+function pressStage(c, q, who, line, options, note) {
+  const { r, score } = mediaContext(c, q);
+  const rival = !!q.press;
   pop(
-    "Conférence de presse",
-    '<em class="meta">' +
-      esc(orgs[q.o].n) +
-      "</em><h3>« Comment tu comptes battre " +
-      esc(q.foe.n) +
-      " ? »</h3>" +
+    rival ? "Dernier mot" : "Conférence de presse",
+    `<div class="micStage"><section class="micCard"><small>${esc(orgs[q.o].n)} · ${seriesName(r)}</small>
+ <div class="micScore">${pic(c.f.i, 52)}<b>${score}</b>${pic(q.foe.i, 52)}</div>
+ <div class="between"><span>Toi</span><span>${esc(q.foe.n)}</span></div>
+ <small>Tension · ${r.heat}/100</small>${bar(r.heat)}
+ <article><em class="meta">${esc(who)}</em><p>« ${esc(line)} »</p></article></section>
+ <div class="col micChoices">${options.map(([txt, hint], j) => btn("<b>" + esc(txt) + "</b><small>" + esc(hint) + "</small>", (rival ? "lastWord" : "answerPress") + "(" + (j + 1) + ")", "panel col bpOption")).join("")}<small>${note}</small></div></div>`,
+  );
+  modal.scrollTop = 0;
+  // A second tap on the previous answer must not select the next option.
+  if (rival) {
+    const choices = modal.querySelectorAll(".micChoices button");
+    for (const choice of choices) choice.disabled = true;
+    setTimeout(() => {
+      for (const choice of choices) choice.disabled = false;
+    }, 350);
+  }
+}
+function mediaDay() {
+  const c = data.career,
+    q = c.contract;
+  if (!q || q.press) return;
+  pressStage(
+    c,
+    q,
+    "Presse",
+    mediaContext(c, q).question,
+    [
+      ["Je respecte son niveau.", "+60 fans, quel que soit le résultat."],
       [
-        ["Je respecte son niveau.", "+60 fans, quel que soit le résultat."],
-        [
-          "Je vais finir avant la limite.",
-          "+200 fans et " +
-            euros(q.prize / 2) +
-            " si tu tiens parole. Sinon, −50 fans.",
-        ],
-        [
-          "On va voir qui tient la pression.",
-          "+90 fans et rivalité renforcée. Ton adversaire gagne 3 points en cardio.",
-        ],
-      ]
-        .map(([title, hint], j) =>
-          btn(
-            "<b>" + title + "</b><small>" + hint + "</small>",
-            "answerPress(" + (j + 1) + ")",
-            "panel col bpOption",
-          ),
-        )
-        .join("") +
-      "<small>Ta réponse confirme définitivement l’affiche.</small>",
+        "Je vais finir avant la limite.",
+        "+200 fans et " +
+          euros(q.prize / 2) +
+          " si tu tiens parole. Sinon, −50 fans.",
+      ],
+      [
+        "On va voir qui tient la pression.",
+        "+90 fans · +35 tension · +3 cardio adverse.",
+      ],
+    ],
+    "Ta réponse verrouille le contrat.",
   );
 }
 function rivalry(c, id) {
@@ -219,27 +289,104 @@ function answerPress(j) {
     q = c.contract,
     l = circuit(c);
   if (!q || q.press || ![1, 2, 3].includes(j)) return;
+  const { r, reply } = mediaContext(c, q);
   q.press = j;
   l.fans += [0, 60, 0, 90][j];
   if (j === 3) {
-    const r = rivalry(c, q.foe.i);
-    r.heat = Math.min(100, r.heat + 35);
+    const record = rivalry(c, q.foe.i);
+    record.heat = Math.min(100, record.heat + 35);
     q.foe.s[4] = Math.min(99, q.foe.s[4] + 3);
+  }
+  q.reply =
+    r.wins + r.losses
+      ? reply
+      : [
+          null,
+          "Respect. On se serre la main après le gong.",
+          "Tu veux me finir ? On en reparle au dernier gong.",
+          reply,
+        ][j];
+  bulletin(c, q.foe.n, q.reply);
+  save();
+  career();
+  faceoffDesk();
+}
+function faceoffDesk() {
+  const c = data.career,
+    q = c.contract;
+  if (!q?.reply || q.challenge) return;
+  pressStage(
+    c,
+    q,
+    q.foe.n,
+    q.reply,
+    [
+      ["Je te serre la main.", "+45 fans · −15 tension."],
+      ["Le public veut une guerre.", "+20 tension · +2 cardio adverse."],
+      [
+        "Tu passes pas le premier round.",
+        "Victoire avant la limite au R1 · +150 fans. Sinon, −60 fans.",
+      ],
+    ],
+    "Facultatif. Ferme pour répondre plus tard ou combattre directement.",
+  );
+}
+const micLabels = [
+  "",
+  "Poignée de main",
+  "Provocation",
+  "Défi du premier round",
+];
+function lastWord(j) {
+  const c = data.career,
+    q = c.contract;
+  if (!q?.reply || q.challenge || ![1, 2, 3].includes(j)) return;
+  q.challenge = j;
+  const r = rivalry(c, q.foe.i);
+  if (j === 1) {
+    c.life.fans += 45;
+    r.heat = Math.max(0, r.heat - 15);
+  }
+  if (j === 2) {
+    r.heat = Math.min(100, r.heat + 20);
+    q.foe.s[4] = Math.min(99, q.foe.s[4] + 2);
   }
   bulletin(
     c,
-    q.foe.n,
+    c.f.n,
     [
-      "",
-      "Respect. Que le meilleur gagne.",
-      "Tu veux me finir ? On en reparle au dernier gong.",
-      "Garde cette énergie pour la cage.",
+      null,
+      "On s’est serré la main. Le reste se joue dans la cage.",
+      "Le public veut une guerre. On va lui donner ça.",
+      "Je vais finir " + q.foe.n + " au premier round.",
     ][j],
   );
   save();
   career();
 }
-function settleFight(c, q, win, method, bonus) {
+function rivalHistory(id) {
+  const r = circuit(data.career).records[id];
+  if (!r) return;
+  pop(
+    "Duels · " + esc(names[id]),
+    `<div class="between"><strong>${r.wins} V · ${r.losses} D</strong><small>Tension · ${r.heat}/100</small></div>${bar(r.heat)}` +
+      ((r.history || [])
+        .map(
+          (
+            h,
+          ) => `<article class="entry"><em class="meta">Combat n° ${h.n} · ${esc(orgs[h.org].n)}${h.title ? " · Titre" : ""}</em>
+ <h3>${h.win ? "Victoire" : "Défaite"} · ${esc(h.method)} · R${h.round}</h3>
+ ${h.press === 2 ? "<small>Finish " + (h.kept ? "promis et réussi" : "promis mais manqué") + "</small>" : ""}
+ ${h.challenge ? "<p>" + micLabels[h.challenge] + (h.challenge === 3 ? (h.first ? " · +150 fans" : " · −60 fans") : "") + "</p>" : ""}
+ </article>`,
+        )
+        .join("") ||
+        "<p>Les détails seront enregistrés à partir de votre prochain combat.</p>") +
+      "<small>Les six derniers duels enregistrés depuis la V16.</small>",
+  );
+  modal.scrollTop = 0;
+}
+function settleFight(c, q, win, method, bonus, f) {
   const l = circuit(c),
     id = q.foe.i,
     r = rivalry(c, id);
@@ -257,6 +404,30 @@ function settleFight(c, q, win, method, bonus) {
     l.fans = Math.max(0, l.fans + (finishEarly ? 200 : -50));
     if (finishEarly) transfer(c, "Promesse tenue", q.prize / 2);
   }
+  const first = finishEarly && f.r === 1;
+  if (q.challenge === 3) {
+    l.fans = Math.max(0, l.fans + (first ? 150 : -60));
+    bulletin(
+      c,
+      "Le coin",
+      first
+        ? "Défi du premier round réussi · +150 fans."
+        : "Défi du premier round manqué · −60 fans.",
+    );
+  }
+  (r.history ??= []).unshift({
+    n: c.w + c.l + 1,
+    org: q.o,
+    title: q.title,
+    win,
+    method: f.finishName || method,
+    round: f.r,
+    press: q.press,
+    kept: finishEarly,
+    challenge: q.challenge,
+    first,
+  });
+  r.history.length = Math.min(6, r.history.length);
   const deal = l.sponsor;
   if (deal) {
     const [name, , fee, , goal] = partners[deal.id];
@@ -301,12 +472,18 @@ function settleFight(c, q, win, method, bonus) {
   bulletin(
     c,
     q.foe.n,
-    win
-      ? "Cette fois, tu m’as eu. On remet ça ?"
-      : "Le résultat parle pour moi. À toi de réclamer la revanche.",
+    q.challenge === 3
+      ? first
+        ? "Même pas un round. Tu as tenu parole."
+        : "Un seul round, tu disais ? Garde le micro, je garde les images."
+      : r.wins === 1 && r.losses === 1
+        ? "Un partout. On signe pour la belle ?"
+        : win
+          ? "Cette fois, tu m’as eu. On remet ça ?"
+          : "Le résultat parle pour moi. À toi de réclamer la revanche.",
   );
   const gain = l.fans - audience;
-  return { pay: c.cash - cash, gain, position: place(c) };
+  return { pay: c.cash - cash, gain, position: place(c), first };
 }
 function coaching(c, i) {
   return camps[circuit(c).gym][3] === i ? 4 : 2;
@@ -494,6 +671,7 @@ function socialDesk() {
             r.heat +
             "/100</small></div></div>" +
             bar(r.heat) +
+            btn("Historique des duels", "rivalHistory(" + id + ")", "meta") +
             (c.contract
               ? "<small>Termine ton contrat pour proposer une revanche.</small>"
               : btn(
@@ -641,7 +819,12 @@ function career() {
             "Promesse · Finir avant la limite",
             "Provocation · Cardio adverse +3",
           ][q.press] +
-          "</small>"
+          "</small>" +
+          (q.challenge
+            ? "<small>" + micLabels[q.challenge] + "</small>"
+            : q.reply
+              ? btn("Dernier mot", "faceoffDesk()", "meta on")
+              : "")
         : btn("Conférence de presse", "mediaDay()", "meta on")) +
       "</div></div>";
   } else {
