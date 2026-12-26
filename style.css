@@ -3384,3 +3384,35 @@ html.zoomed #match .control * {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+.seasonStrip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  min-height: 46px;
+  background: linear-gradient(110deg, #252c19, #15191e 62%);
+  border: 1px solid #d4ff0a55;
+  text-align: left;
+}
+.seasonStrip strong {
+  color: var(--l);
+  font: italic 1.24rem BC;
+  text-transform: uppercase;
+}
+.seasonStrip span {
+  color: white;
+  font-size: 14px;
+  text-align: right;
+}
+@media (max-height: 450px) {
+  .seasonStrip {
+    padding: 7px 12px;
+  }
+  .seasonStrip strong {
+    font-size: 17px;
+  }
+  .seasonStrip span {
+    font-size: 12px;
+  }
+}
