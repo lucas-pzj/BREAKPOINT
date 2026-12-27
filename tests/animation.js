@@ -335,3 +335,56 @@ console.log(
     assert(end.head.distanceTo(rest.head) < 1e-6);
   }
 }
+
+// V23. Adaptive speed, manual override and sub-frame seeking from both corners.
+for (const win of [true, false]) {
+  mode = 0;
+  const f = duel(),
+    p = win ? f.a : f.b,
+    q = win ? f.b : f.a;
+  f.o = orgs[0];
+  f.tape = [];
+  f.arena = { draw: () => {} };
+  step(f, 45);
+  q.hp = 0.1;
+  assert(go("i", p));
+  p.action.t = p.action.h;
+  hit(p, q, p.action);
+  record(f);
+  step(f, 125);
+  assert.equal(q.landing.sweep, 1);
+  f.phase = "result";
+  const tape = JSON.stringify(f.tape),
+    save = JSON.stringify(data);
+  startReplay();
+  assert(f.autoKO);
+  assert.equal(q.landing, null);
+  assert(koTiming(f).speed > 0.8);
+  seekImpact();
+  assert(f.filmPaused && koTiming(f).speed < 0.22);
+  const time = f.koAt + 0.255;
+  const mark =
+    (time - f.tape[0].elapsed) / (f.tape.at(-1).elapsed - f.tape[0].elapsed);
+  scrubReplay(mark);
+  assert(Math.abs(f.elapsed - time) < 1e-8);
+  const down = pose(f, q);
+  scrubReplay(0.94);
+  scrubReplay(0.02);
+  scrubReplay(mark);
+  assert.deepEqual(pose(f, q), down);
+  for (const speed of [0.5, 0.25, 1]) {
+    speedReplay();
+    assert(!f.autoKO);
+    assert.equal(f.filmSpeed, speed);
+  }
+  speedReplay();
+  assert(f.autoKO);
+  stopReplay();
+  assert.equal(f.phase, "result");
+  assert.equal(JSON.stringify(data), save);
+  assert.equal(JSON.stringify(f.tape), tape);
+}
+mode = 2;
+console.log(
+  "V23 · KO des deux côtés, ralenti automatique, vitesses manuelles, retour arrière et sauvegarde vérifiés.",
+);

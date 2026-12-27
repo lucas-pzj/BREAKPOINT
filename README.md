@@ -4,6 +4,14 @@
 
 <img src="dist/assets/cover.webp" width="300" alt="Jaquette de BREAKPOINT">
 
+## Version 23 · Le ralenti du KO
+
+Après un KO debout, touche **Revoir le KO · Auto** sur l’écran de résultat. La caméra se rapproche du coup décisif, suit le combattant qui tombe et ralentit à nouveau au contact du tapis. Le jab, le crochet et le high kick produisent des rotations différentes selon la puissance et la direction du coup. La proximité de la cage limite la rotation.
+
+- Touche **Auto** pour passer à **× 0,5**, puis **× 0,25**, **× 1** et revenir en automatique.
+- **Impact** met le ralenti en pause juste après le coup. Fais glisser le curseur pour examiner la chute, puis appuie sur **Lire** pour reprendre.
+- **Zoom** remplace le suivi automatique par un cadrage serré. **Large** rétablit le suivi si la vitesse est sur **Auto**.
+
 ## Version 22 · Le combat au sol
 
 Dans **Entraînement → Départ**, choisis le contrôle latéral dessus ou dessous, le triangle depuis la garde ou la défense contre un triangle.

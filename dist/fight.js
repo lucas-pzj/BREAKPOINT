@@ -294,6 +294,7 @@ function positionHUD(f) {
 function combatant(p, s) {
   return {
     p,
+    landing: null,
     s,
     x: -s * 0.91,
     z: 0,
@@ -1709,7 +1710,16 @@ function endFight(win, method) {
     const back = { x: loser.x, z: loser.z };
     moveAlong(back, f.spin, -loser.s * (1.17 + (h?.push || 0)));
     const wall = fenceGap(back) < -0.4 || fenceGap(loser) < 0.22;
+    const power = clamp(
+      (h?.strength ?? 0.8) + (h?.counter ? 0.12 : 0),
+      0.28,
+      1.35,
+    );
+    const sweep =
+      zone === "head" ? (h?.k === "i" ? 1 : h?.k === "k" ? 0.73 : 0.14) : 0;
     loser.landing = {
+      power,
+      sweep,
       zone,
       wall,
       duration: wall
@@ -1718,7 +1728,7 @@ function endFight(win, method) {
           ? 0.81
           : zone === "leg"
             ? 0.61
-            : 0.56,
+            : 0.7 - 0.105 * power - 0.06 * sweep,
       drift: h?.push
         ? clamp(
             (h.k === "j" ? -0.11 : 0.09) + (0.53 * (h.lateral || 0)) / h.push,
@@ -1807,7 +1817,13 @@ function result() {
         mode === 0 ? "leave();launch()" : "leave();" + dest,
       ) +
       (f.tape?.length > 1
-        ? act("Revoir le final × 0,5", "startReplay()", "alt")
+        ? act(
+            (f.w ? f.b : f.a).landing
+              ? "Revoir le KO · Auto"
+              : "Revoir le final × 0,5",
+            "startReplay()",
+            "alt",
+          )
         : "") +
       act("Accueil", "leave();home()", "alt"),
     "leave();" + dest,
@@ -1856,6 +1872,27 @@ function record(f) {
   f.tape.push(frame(f));
   while (f.tape[0].elapsed < f.elapsed - 4.25) f.tape.shift();
 }
+// Timing stays tied to the recorded strike, even when scrubbing backwards.
+function koTiming(f) {
+  const t = f.playhead - f.koAt;
+  const ramp = (x) => {
+    const u = clamp(x, 0, 1);
+    return u * u * (3 - 2 * u);
+  };
+  const falling = ramp((t - 0.05) / 0.21);
+  const landed = ramp((t - f.koDuration + 0.09) / 0.18);
+  return {
+    speed:
+      0.85 -
+      0.65 * ramp((t + 0.32) / 0.25) +
+      0.27 * falling -
+      0.2 * landed +
+      0.53 * ramp((t - f.koDuration - 0.1) / 0.32),
+    focus: ramp((t + 0.6) / 0.55),
+    follow: ramp((t + 0.06) / 0.43),
+    arc: ramp((t + 0.42) / (f.koDuration + 0.68)),
+  };
+}
 function startReplay() {
   const f = F;
   if (
@@ -1870,6 +1907,11 @@ function startReplay() {
   f.phase = "replay";
   f.cursor = 0;
   f.playhead = f.tape[0].elapsed;
+  const finishFrame = f.tape.find((x) => x.visualPhase === "out");
+  const landing = finishFrame && (f.w ? finishFrame.b : finishFrame.a).landing;
+  f.koAt = landing ? finishFrame.elapsed - (1.55 - finishFrame.delay) : null;
+  f.koDuration = landing?.duration;
+  f.autoKO = !!landing;
   f.filmSpeed = 0.5;
   f.filmPaused = false;
   f.closeUp = false;
@@ -1889,7 +1931,7 @@ function startReplay() {
   $("#filmExit").textContent =
     f.saved.visualPhase === "pause" ? "Retour" : "Résultat";
   $("#filmZoom").textContent = "Zoom";
-  $("#filmSpeed").textContent = "× 0,5";
+  $("#filmSpeed").textContent = f.autoKO ? "Auto" : "× 0,5";
   ring.classList.add("replaying");
   last = performance.now();
   playFrame(f, 0);
@@ -1904,8 +1946,15 @@ function toggleReplay() {
 function speedReplay() {
   const f = F;
   if (f?.phase !== "replay") return;
-  f.filmSpeed = f.filmSpeed === 0.5 ? 0.25 : f.filmSpeed === 0.25 ? 1 : 0.5;
-  $("#filmSpeed").textContent = "× " + String(f.filmSpeed).replace(".", ",");
+  if (f.autoKO) f.autoKO = false;
+  else if (f.filmSpeed === 1) {
+    f.autoKO = f.koAt != null;
+    f.filmSpeed = 0.5;
+  } else f.filmSpeed = f.filmSpeed === 0.5 ? 0.25 : 1;
+  f.cameraCut = true;
+  $("#filmSpeed").textContent = f.autoKO
+    ? "Auto"
+    : "× " + String(f.filmSpeed).replace(".", ",");
 }
 function zoomReplay() {
   const f = F;
@@ -1936,12 +1985,17 @@ function scrubReplay(value, pause = true) {
 }
 function playFrame(f, dt) {
   if (f.filmPaused && dt > 0) return;
-  f.playhead += dt * f.filmSpeed;
+  f.playhead += dt * (f.autoKO ? koTiming(f).speed : f.filmSpeed);
   const frames = f.tape,
     end = frames.at(-1).elapsed;
   if (f.playhead >= end && !f.filmPaused) return stopReplay();
   while (frames[f.cursor + 1]?.elapsed <= f.playhead) f.cursor++;
   restoreFrame(f, frames[f.cursor]);
+  // Resolve the fall between recorded samples without touching the tape.
+  if (f.koAt != null && f.visualPhase === "out") {
+    f.elapsed = f.playhead;
+    f.delay = Math.max(0, 1.55 - (f.playhead - f.koAt));
+  }
   f.progress = clamp(
     (f.playhead - frames[0].elapsed) / (end - frames[0].elapsed),
     0,
@@ -1978,6 +2032,7 @@ function stopReplay() {
   const exit = f.saved.visualPhase;
   restoreFrame(f, f.saved);
   f.saved = null;
+  f.autoKO = false;
   f.phase = exit;
   f.cameraCut = true;
   ring.classList.remove("replaying");
