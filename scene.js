@@ -811,7 +811,8 @@ function stance(f, p) {
   // Pose from the recorded clock, including when seeking backwards in a replay.
   // Hips land first, then the shoulders and finally the trailing gloves.
   if (landing && fall > 0) {
-    const { wall, zone, drift } = landing;
+    const { wall, zone, drift, power = 0.8, sweep = 0 } = landing;
+    const spinOut = sweep * power * (wall ? 0.32 : 1);
     const curve = (x) => {
       x = clamp(x, 0, 1);
       return x * x * (3 - 2 * x);
@@ -821,35 +822,54 @@ function stance(f, p) {
     const side = drift < 0 ? -1 : 1;
     const curl = fold && !wall ? curve((fall - 0.42) / 0.58) : 0;
     const lean =
-      (fold ? 1.12 : buckle ? 0.42 : 0.15) * side * curve((fall - 0.37) / 0.63);
-    const sink = curve(fall / (buckle ? 0.69 : wall ? 0.91 : 0.82)),
+      (fold ? 1.12 : buckle ? 0.42 : 0.1 + spinOut * 0.38) *
+      side *
+      curve((fall - 0.37) / 0.63);
+    // A kick carries the shoulders sideways before the pelvis drops.
+    const recoil = Math.sin(Math.PI * curve(fall / 0.62));
+    const sink = curve(
+        Math.pow(
+          fall / (buckle ? 0.69 : wall ? 0.91 : 0.82),
+          1 + 0.31 * spinOut,
+        ),
+      ),
       settle = curve((fall - 0.22) / 0.78);
     const rebound = clamp((1.55 - f.delay - landing.duration) / 0.2, 0, 1);
     const bounce =
-      (fold ? 0.012 : 0.031) * Math.sin(Math.PI * rebound) * (wall ? 0.4 : 1);
+      (fold ? 0.012 : 0.021 + power * 0.012) *
+      Math.sin(Math.PI * rebound) *
+      (1 - rebound * 0.45) *
+      (wall ? 0.4 : 1);
     const slide = wall ? 0.065 * Math.sin(Math.PI * curve(fall / 0.75)) : 0;
     const bow = Math.sin(Math.PI * fall);
     const angle =
-      (wall ? 0.36 : 1.56) * settle -
+      (wall ? 0.36 : 1.56) * settle +
+      0.21 * spinOut * recoil -
       0.07 * curl -
       (fold ? 0.84 : buckle ? 0.31 : 0.04) * bow;
     const base = V(
       (wall ? -0.12 : fold ? -0.24 : -0.39) * sink,
       0.133 + bounce * 0.2 + slide,
-      drift * sink * 0.52,
+      drift * sink * 0.52 + side * 0.095 * spinOut * sink,
     );
     hip.lerp(base, sink);
     const spine = V(
       -Math.sin(angle),
       Math.cos(angle),
-      drift * bow + 0.42 * side * curl,
+      drift * bow +
+        0.42 * side * curl +
+        side * spinOut * (0.22 * recoil + 0.24 * settle),
     ).normalize();
     chest.lerp(hip.clone().addScaledVector(spine, 0.53), curve(fall * 4));
     chest.y += bounce;
     neck.lerp(chest.clone().addScaledVector(spine, 0.109), curve(fall * 4));
     head.lerp(neck.clone().addScaledVector(spine, 0.108), curve(fall * 4));
     head.y = Math.max(0.126, head.y + bounce);
-    head.z += side * 0.045 * curl;
+    head.z += side * (0.045 * curl + 0.048 * spinOut * recoil);
+    // Secondary movement after contact decays before the result screen.
+    const after = clamp((1.55 - f.delay - landing.duration) / 0.37, 0, 1);
+    const release = Math.sin(2 * Math.PI * after) * (1 - after) ** 2 * power;
+    head.z += side * 0.023 * release;
     const rollAxis = V(
       Math.cos(angle) * Math.sin(lean),
       Math.sin(angle) * Math.sin(lean),
@@ -877,6 +897,9 @@ function stance(f, p) {
         curve((fall - (r === 1 ? 0.16 : 0)) / 0.84),
       );
       foot.y += 0.094 * bow * (r === 1 ? 0.4 : 1);
+      if (r === -side)
+        foot.y +=
+          0.135 * spinOut * Math.sin(Math.PI * curve((fall - 0.29) / 0.71));
       foot.y +=
         (buckle && r === 1 ? 0.14 : 0.042) *
         Math.sin(Math.PI * curve((fall - 0.48) / 0.52));
@@ -906,9 +929,15 @@ function stance(f, p) {
           wall ? 0.29 : 0.24,
           base.z - side * 0.13 + r * 0.154,
         );
+      if (!wall && !fold) {
+        reach.x += r * side * 0.17 * spinOut;
+        reach.z += side * 0.07 * spinOut;
+      }
       const lag = r === side ? 0.135 : 0.035;
       hand.lerp(reach, curve((fall - lag) / (1 - lag)));
       hand.y += bounce * (r === side ? 1.7 : 0.6);
+      hand.y += Math.max(0, release) * 0.047 * (r === side ? 1 : 0.4);
+      hand.z += r * 0.16 * spinOut * bow;
       const axis = hand.clone().sub(shoulder);
       if (axis.length() > 0.68) hand.copy(shoulder).add(axis.setLength(0.68));
       elbow.lerp(
@@ -1486,7 +1515,8 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       }
     };
   }
-  const examFocus = vec();
+  const examFocus = vec(),
+    koFocus = vec();
   function model(p) {
     const first = scene.children.length;
     let id = p.p.i,
@@ -2299,6 +2329,8 @@ function buildArena(f, mount = view, sharedRenderer = null) {
         : f;
       let P = pose(display, p.s === 1 ? display.a : display.b),
         { s, hip, chest } = P;
+      if (f.phase === "replay" && f.autoKO && p === (f.w ? f.b : f.a))
+        koFocus.copy(P.head).lerp(chest, 0.43);
       const features = expression(f, p);
       const inhale = Math.sin((f.walkout?.time ?? f.elapsed) * 5 + s);
       const expansion =
@@ -2525,9 +2557,18 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       );
       if (close) target = Math.max(2.56, (d + 0.65) / (camera.aspect * 0.54));
       else if (replay && f.closeUp && ground) target *= 0.83;
+      const shot = replay && f.autoKO && !close ? koTiming(f) : null;
+      if (shot) {
+        const weight = shot.focus * (0.58 + 0.29 * shot.follow);
+        mid += (koFocus.x - mid) * weight;
+        midZ += (koFocus.z - midZ) * weight;
+        target +=
+          (Math.max(2.84 + 0.57 * shot.follow, 3.55 / camera.aspect) - target) *
+          shot.focus;
+      }
       const delta = f.elapsed - previousTime;
       const follow =
-        f.cameraCut || delta < 0 || delta > 0.3
+        shot || f.cameraCut || delta < 0 || delta > 0.3
           ? 1
           : 1 - Math.exp(-delta * 9.5);
       previousTime = f.elapsed;
@@ -2553,12 +2594,14 @@ function buildArena(f, mount = view, sharedRenderer = null) {
             Math.max(0, 1.14 - f.delay) *
             (f.visualPhase === "out" && f.method !== "Décision" ? 1 : 0);
       if (collapse) y -= collapse * (close ? 0.22 : 0.18);
+      if (shot) y += (koFocus.y - 0.16 + 0.12 * shot.follow - y) * shot.focus;
       const sideView =
         (f.level === 3 ? blend : 0) + (f.previous?.level === 3 ? 1 - blend : 0);
       const angle =
         (f.cameraSpin ?? f.spin) -
         sideView * 1.04 -
-        orbit -
+        orbit +
+        (shot ? (f.w ? 1 : -1) * 0.52 * shot.arc : 0) -
         ground * 0.28 +
         0.34 *
           ((f.clinch || 0) * blend + (f.previous?.clinch || 0) * (1 - blend));
