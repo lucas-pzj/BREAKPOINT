@@ -4,6 +4,19 @@
 
 <img src="dist/assets/cover.webp" width="300" alt="Jaquette de BREAKPOINT">
 
+## Version 24 · Sous les projecteurs
+
+Dans **Réglages → Qualité graphique**, choisis **Standard** ou **Élevée** avant le combat. Les deux modes WebGL utilisent les couleurs de ton organisation. Le mode **Économie** garde les matériaux simples et le public en arrière-plan.
+
+1. Les huit rampes partagent une géométrie instanciée pour 80 LED en Standard ou 144 en Élevée.
+2. Des textures procédurales de rugosité et de relief distinguent le grain du cuir et la trame du tapis. Les pommettes, le contour de la bouche et les muscles du dos ont été remodelés.
+3. Une carte d’environnement fixe reproduit les reflets des lumières sur les gants et la peau. La brillance suit la transpiration enregistrée pendant le combat.
+4. Des halos additifs simulent le bloom autour des rampes.
+5. Seize faisceaux translucides simulent la lumière volumétrique derrière le grillage et réagissent au combat.
+6. La courbe de rendu ACES comprime les hautes lumières. Les commandes et les jauges gardent leurs couleurs.
+
+Les halos et les faisceaux sont des approximations conçues pour le mobile. Le rendu de secours sans WebGL conserve son propre éclairage.
+
 ## Version 23 · Le ralenti du KO
 
 Après un KO debout, touche **Revoir le KO · Auto** sur l’écran de résultat. La caméra se rapproche du coup décisif, suit le combattant qui tombe et ralentit à nouveau au contact du tapis. Le jab, le crochet et le high kick produisent des rotations différentes selon la puissance et la direction du coup. La proximité de la cage limite la rotation.

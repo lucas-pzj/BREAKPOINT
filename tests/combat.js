@@ -386,7 +386,7 @@ console.log(
 {
   const stub = () => {};
   const ctx = new Proxy(
-    { createRadialGradient: () => ({ addColorStop: stub }) },
+    { createRadialGradient: () => ({ addColorStop: stub }), createLinearGradient: () => ({ addColorStop: stub }) },
     { get: (target, key) => target[key] ?? stub },
   );
   const oldContext = view.getContext;
@@ -399,6 +399,7 @@ console.log(
   let frames = 0;
   const healthy = new WeakMap();
   makeRenderer = () => ({
+    isWebGLRenderer: true,
     setPixelRatio: stub,
     setSize: stub,
     dispose: stub,
@@ -406,6 +407,27 @@ console.log(
     render(scene, camera) {
       scene.updateMatrixWorld(true);
       assert(Number.isFinite(camera.position.y));
+      const lights = scene.getObjectByName("LED");
+      if (data.quality === 0) {
+        assert(!lights && !scene.environment);
+      } else {
+        assert.equal(scene.environment.mapping, THREE.EquirectangularReflectionMapping);
+        assert.equal(lights.count, data.quality === 2 ? 144 : 80);
+        for (const batch of [lights, scene.getObjectByName("Bloom"), scene.getObjectByName("Beams")]) {
+          assert(batch.isInstancedMesh);
+          assert(batch.instanceMatrix.array.every(Number.isFinite));
+          assert(batch.instanceColor.array.every(Number.isFinite));
+        }
+        let skinCount = 0;
+        scene.traverse(obj => {
+          if (obj.name !== "armSurface") return;
+          const m = obj.material;
+          assert(m.isMeshStandardMaterial && m.roughnessMap.isDataTexture);
+          assert(Math.abs(m.roughness - (frames%2 ? .4 : .78)) < 1e-6);
+          skinCount++;
+        });
+        assert.equal(skinCount,4);
+      }
       let arms = 0,
         legs = 0,
         eyes = 0,
@@ -460,12 +482,14 @@ console.log(
       angle: 0,
     };
     f.elapsed = 0.09;
+    f.a.sweat = f.b.sweat = 1;
     for (const p of [f.a, f.b])
       for (const zone of damageKeys) markHit(p, zone, 55);
     arena.draw();
     arena.dispose();
   }
   makeRenderer = oldRenderer;
+  console.log("V24 · 16 athlètes, 3 qualités, éclairage, matériaux et sueur vérifiés.");
   // Verify rasterization of the high-detail torso on software-only devices.
   let buffer;
   ctx.createLinearGradient = ctx.createRadialGradient;
