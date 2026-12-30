@@ -387,7 +387,7 @@ function home() {
     '</div><footer><div class="row">' +
     btn(ico("keys") + "Commandes", "help()") +
     screenControl() +
-    btn("V23 · Jaquette", "cover()", "coverLink") +
+    btn("V24 · Jaquette", "cover()", "coverLink") +
     '</div><span class="state">' +
     ico("save") +
     (persist ? "Sauvegarde locale" : "Session temporaire") +
@@ -397,7 +397,7 @@ function home() {
 }
 function cover() {
   pop(
-    "BREAKPOINT · Vol. 23",
+    "BREAKPOINT · Vol. 24",
     '<img class="cover" alt="Un combattant de BREAKPOINT dans la cage" src="assets/cover.webp"><a href="assets/cover.webp" class="act" download="BREAKPOINT.webp">Télécharger la jaquette</a>',
   );
 }

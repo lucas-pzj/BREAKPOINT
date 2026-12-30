@@ -1011,6 +1011,56 @@ const skinColors = [
   0xdd9c76, 0xb77246, 0xd39571, 0xbb744b, 0x643423, 0xdc9871, 0x84472d,
   0xe3ab7e, 0xe8a984,
 ];
+// Fixed, tileable surface maps. Red holds height and green holds roughness.
+// Generated once per arena, independent of the random stream used for fights.
+function fightSurface(T, repeats, weave) {
+  const size = 128, bytes = new Uint8Array(size * size * 4);
+  let seed = 420;
+  for (let y = 0, i = 0; y < size; y++) {
+    for (let x = 0; x < size; x++, i += 4) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const grain = seed / 4294967296 - 0.5;
+      const thread = weave ? Math.sin(Math.PI * x / 2) * Math.cos(Math.PI * y / 2) : 0;
+      bytes[i] = 128 + 95 * grain + 49 * thread;
+      bytes[i+1] = 215 + 52 * grain - 12 * thread;
+      bytes[i+2] = 255;
+      bytes[i+3] = 255;
+    }
+  }
+  const map = new T.DataTexture(bytes, size, size);
+  map.wrapS = map.wrapT = T.RepeatWrapping;
+  map.repeat.set(repeats, repeats);
+  map.generateMipmaps = true;
+  map.minFilter = T.LinearMipmapLinearFilter;
+  map.magFilter = T.LinearFilter;
+  map.needsUpdate = true;
+  return map;
+}
+
+// One small equirectangular light probe, filtered by Three for different finishes.
+// Only the lighting is reflected. No extra scene/camera render per frame.
+function fightProbe(T, spec) {
+  const w = 256, h = 128, bytes = new Uint8Array(w*h*4);
+  const a = new T.Color(spec.accent), b = new T.Color(spec.secondary);
+  for (let y = 0, i = 0; y < h; y++) {
+    for (let x = 0; x < w; x++, i+=4) {
+      const row = y/h, col = x%32;
+      const lamp = row > .66 && row < .72 && col > 4 && col < 27;
+      const strip = row > .485 && row < .514;
+      const c = x%64 < 32 ? a : b;
+      const room = row < .43 ? 46 : 10;
+      bytes[i] = lamp ? 255 : strip ? 230*c.r : room;
+      bytes[i+1] = lamp ? 251 : strip ? 230*c.g : room+2;
+      bytes[i+2] = lamp ? 247 : strip ? 230*c.b : room+7;
+      bytes[i+3] = 255;
+    }
+  }
+  const probe = new T.DataTexture(bytes, w, h);
+  probe.mapping = T.EquirectangularReflectionMapping;
+  probe.magFilter = probe.minFilter = T.LinearFilter;
+  probe.needsUpdate = true;
+  return probe;
+}
 function buildArena(f, mount = view, sharedRenderer = null) {
   const preview = !!f.studio;
   const T = THREE,
@@ -1094,6 +1144,85 @@ function buildArena(f, mount = view, sharedRenderer = null) {
     textures.push(t);
     return t;
   }
+  const rich = renderer.isWebGLRenderer && data.quality > 0;
+  let grain, weave, rig, haze, glow;
+  if (renderer.isWebGLRenderer) {
+    renderer.toneMapping = rich ? T.ACESFilmicToneMapping : T.NoToneMapping;
+    renderer.toneMappingExposure = rich ? 1.06 : 1;
+  }
+  if (rich) {
+    grain = fightSurface(T, 2, false);
+    weave = fightSurface(T, 14, true);
+    scene.environment = fightProbe(T, spec);
+    textures.push(grain, weave, scene.environment);
+  }
+  const finish = (color, roughness, map, bumpScale, envMapIntensity) =>
+    new T.MeshStandardMaterial({
+      color, roughness, roughnessMap: map, envMapIntensity,
+      bumpMap: bumpScale ? map : null, bumpScale, side: T.DoubleSide,
+    });
+  if (rich && !preview) {
+    rig = group(scene);
+    // Eight banks share three draws. Halos and tapered light shafts use
+    // additive alpha falloff instead of full-screen passes on mobile.
+    const halo = tex(128, 128, g => {
+      const r = g.createRadialGradient(64,64,0,64,64,64);
+      r.addColorStop(0,"#ffffffed");
+      r.addColorStop(.21,"#ffffff70");
+      r.addColorStop(.52,"#ffffff23");
+      r.addColorStop(1,"#ffffff00");
+      g.fillStyle=r;
+      g.fillRect(0,0,128,128);
+    });
+    const shaft = tex(64,128,g => {
+      for(let y=0;y<128;y++){
+        const t=y/128, radius=5+27*t;
+        const r=g.createLinearGradient(32-radius,0,32+radius,0);
+        r.addColorStop(0,"#ffffff00");
+        r.addColorStop(.5,"#ffffff");
+        r.addColorStop(1,"#ffffff00");
+        g.fillStyle=r;
+        g.globalAlpha=(1-t)**1.4;
+        g.fillRect(0,y,64,1);
+      }
+    });
+    const lightMap = map => basic(0xffffff,{
+      map, transparent:true, depthWrite:false, blending:T.AdditiveBlending,
+      toneMapped:false, side:T.FrontSide,
+    });
+    const perBank = data.quality === 2 ? 18 : 10;
+    const lamps = new T.InstancedMesh(boxGeo, basic(0xffffff,{toneMapped:false}), 8*perBank);
+    glow = new T.InstancedMesh(planeGeo, lightMap(halo),8);
+    haze = new T.InstancedMesh(planeGeo, lightMap(shaft),16);
+    lamps.name="LED"; glow.name="Bloom"; haze.name="Beams";
+    rig.add(lamps,glow,haze);
+    const anchor=new T.Object3D(), item=new T.Object3D();
+    anchor.add(item);
+    const place=(batch,id,x,y,z,w,h,d,c,tilt=0)=>{
+      item.position.set(x,y,z);
+      item.scale.set(w,h,d);
+      item.rotation.z=tilt;
+      item.updateWorldMatrix(true,false);
+      batch.setMatrixAt(id,item.matrixWorld);
+      batch.setColorAt(id,c);
+    };
+    for(let i=0;i<8;i++){
+      const a=i*Math.PI/4;
+      anchor.rotation.y=a;
+      anchor.position.set(-6.3*Math.sin(a),2.43,-6.3*Math.cos(a));
+      const c = new T.Color(i%2 ? spec.accent : spec.secondary);
+      const white = c.clone().lerp(new T.Color(0xffffff),.76);
+      for(let j=0;j<perBank;j++){
+        place(lamps,i*perBank+j,((j>>1)-(perBank/2-1)/2)*.24,
+          .092*(j%2),0,.19,.055,.035,j%2?white:c);
+      }
+      place(glow,i,0,.05,.04,3.8,1.22,1,c);
+      for(let j=0;j<2;j++){
+        const dir=2*j-1;
+        place(haze,i*2+j,dir*.87,-1.07,.08,1.76,2.4,1,j?white:c,dir*.32);
+      }
+    }
+  }
   const ink = mat(0x141519),
     white = basic(0xe4e5e6);
   const walls = [];
@@ -1140,7 +1269,7 @@ function buildArena(f, mount = view, sharedRenderer = null) {
     const floor = mesh(
       scene,
       new T.CircleGeometry(4.4, 8, Math.PI / 8),
-      basic(0xffffff, { map: ground }),
+      rich ? Object.assign(finish(0xd6d8de,.88,weave,.0018,.31),{map:ground}) : basic(0xffffff, { map: ground }),
     );
     floor.rotation.x = -Math.PI / 2;
     const fence = tex(64, 64, (g) => {
@@ -1175,7 +1304,7 @@ function buildArena(f, mount = view, sharedRenderer = null) {
           g.fillText("///", 956, 46);
         }),
       });
-    const padding = basic(spec.rail),
+    const padding = rich ? finish(spec.rail,.58,grain,.002,1.35) : basic(spec.rail),
       strip = basic(spec.accent);
     for (let i = 0; i < 8; i++) {
       let a = (Math.PI * i) / 4,
@@ -1523,7 +1652,7 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       female = id >= 12,
       look = p.p.look || {},
       tone = look.tone ?? skinColors[id],
-      skin = mat(tone, 0x38302c, 27),
+      skin = rich ? finish(tone,.78,grain,0,.63) : mat(tone, 0x38302c, 27),
       hair = mat(
         look.hairColor ??
           ([3, 15].includes(id) ? 0x9b683c : id === 7 ? 0x733923 : 0x1d1513),
@@ -1531,7 +1660,7 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       dark = mat(0x251712),
       trim = mat(look.trim ?? (p.s === 1 ? 0xc2f006 : 0x0ab5ed)),
       cloth = mat(look.kit ?? (p.s === 1 ? 0x191b22 : 0x134372)),
-      glove = mat(look.gloves ?? 0x101217, 0x585558, 23);
+      glove = rich ? finish(look.gloves ?? 0x101217,.39,grain,.001,2.1) : mat(look.gloves ?? 0x101217, 0x585558, 23);
     let body = group(scene),
       head = group(scene),
       hips = group(scene),
@@ -1598,7 +1727,14 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       const x = pos.getX(i),
         y = pos.getY(i),
         z = Math.abs(pos.getZ(i));
-      if (x <= 0) continue;
+      if (x < 0) {
+        // Scapulae, lats and the shallow groove along the spine.
+        const back = .014 * bell(y-.77,.14) * bell(z-.095,.062)
+          + .011 * bell(y-.59,.18) * bell(z-.12,.056)
+          - .008 * bell(z,.019) * bell(y-.65,.32);
+        pos.setX(i,x-back*clamp(-x/.045,0,1));
+        continue;
+      }
       const rib = bell(y - 0.56 + z * 0.48, 0.067) * bell(z - 0.133, 0.038);
       const depth =
         (female ? 0.007 : 0.034) *
@@ -1803,7 +1939,9 @@ function buildArena(f, mount = view, sharedRenderer = null) {
         (female ? 0.004 : 0.007) *
           bell(y - browLine(z), 0.011) *
           bell(z - 0.037, 0.031) +
-        0.004 * bell(y + 0.015, 0.016) * bell(z - 0.054, 0.024) -
+        (0.004 + (id % 4) * 0.0009) * bell(y + 0.015, 0.016) * bell(z - 0.054, 0.024) -
+        0.0017 * bell(y + 0.046, 0.016) * bell(z - 0.024 + (y + 0.04) * 0.46, 0.005) -
+        0.0015 * bell(y + 0.044, 0.009) * bell(z, 0.004) -
         0.003 * bell(y + 0.043, 0.02) * bell(z - 0.063, 0.022) +
         0.005 * bell(y + 0.057, 0.019) * bell(z, 0.036) +
         0.006 * bell(y + 0.099, 0.014) * bell(z, 0.035) -
@@ -1832,6 +1970,8 @@ function buildArena(f, mount = view, sharedRenderer = null) {
           1 -
           front *
             (0.68 * orbit(y, z) +
+              0.12 * bell(y + 0.008, 0.006) * bell(z - 0.038, 0.019) -
+              0.08 * bell(y + 0.016, 0.008) * bell(z - 0.055, 0.02) +
               0.28 * bell(y + 0.036, 0.006) * bell(z, 0.022) +
               0.17 * bell(y + 0.042, 0.018) * bell(z - 0.062, 0.022) +
               0.22 * bell(y + 0.077, 0.006) * bell(z, 0.024));
@@ -1920,7 +2060,12 @@ function buildArena(f, mount = view, sharedRenderer = null) {
     }
     updates.push((p) => {
       const wet = p.sweat || 0;
-      for (const surface of [skin, torso.material, face.material]) {
+      for (const surface of skinSurfaces) {
+        if (surface.isMeshStandardMaterial) {
+          surface.roughness = .78 - .38 * wet;
+          surface.envMapIntensity = .63 + .9 * wet;
+          continue;
+        }
         surface.specular.setRGB(
           0.04 + 0.25 * wet,
           0.029 + 0.24 * wet,
@@ -2302,6 +2447,12 @@ function buildArena(f, mount = view, sharedRenderer = null) {
       });
     }
     const pieces = scene.children.slice(first);
+    const skinSurfaces = new Set([skin, torso.material, face.material]);
+    if (rich) {
+      for(const root of pieces) root.traverse(o=>{
+        if(o.name==="armSurface" || o.name==="legSurface") skinSurfaces.add(o.material);
+      });
+    }
     let shown = true,
       portrait = false;
     return function update() {
@@ -2444,6 +2595,12 @@ function buildArena(f, mount = view, sharedRenderer = null) {
         renderer.setSize(width, height, false);
       }
       if (audience) audience(width, height);
+      if (rig) {
+        rig.visible = !f.exam && !f.walkout;
+        const energy = arenaEnergy(f);
+        glow.material.opacity = .44 + .24 * energy;
+        haze.material.opacity = .22 + .12 * energy;
+      }
       const side = f.walkout?.side;
       ramp.visible = !!side;
       rim.intensity = 0;
@@ -2632,6 +2789,7 @@ function buildArena(f, mount = view, sharedRenderer = null) {
     },
     dispose() {
       scene.traverse((o) => {
+        if (o.isInstancedMesh) o.dispose();
         o.geometry?.dispose();
         o.material?.dispose();
       });
